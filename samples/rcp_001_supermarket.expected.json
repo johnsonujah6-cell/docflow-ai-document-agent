@@ -1,0 +1,47 @@
+{
+  "doc_type": "receipt",
+  "purpose": "Phone photo of a narrow thermal POS receipt, VAT-exclusive, paid by card.",
+  "fields": {
+    "merchant_name": "FreshMart Supermarket",
+    "merchant_address": "Plot 5 Admiralty Way, Lekki Phase 1, Lagos",
+    "merchant_tax_id": "11223344-0001",
+    "receipt_number": "R-000913",
+    "transaction_date": "2026-11-15",
+    "transaction_time": "18:42",
+    "currency": "NGN",
+    "subtotal": 16200.0,
+    "tax_amount": 1215.0,
+    "tip_amount": null,
+    "total_amount": 17415.0,
+    "payment_method": "card",
+    "card_last4": "4821",
+    "line_items": [
+      {
+        "description": "Peak Milk 400g",
+        "quantity": 2,
+        "unit_price": 2850.0,
+        "amount": 5700.0
+      },
+      {
+        "description": "Golden Penny Spaghetti 500g",
+        "quantity": 4,
+        "unit_price": 1150.0,
+        "amount": 4600.0
+      },
+      {
+        "description": "Dettol Soap 110g",
+        "quantity": 3,
+        "unit_price": 900.0,
+        "amount": 2700.0
+      },
+      {
+        "description": "Bottled water 75cl x12",
+        "quantity": 1,
+        "unit_price": 3200.0,
+        "amount": 3200.0
+      }
+    ]
+  },
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}

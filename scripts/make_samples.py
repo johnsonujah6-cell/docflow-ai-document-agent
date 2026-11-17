@@ -14,6 +14,7 @@ Each sample is designed to exercise something specific; see "purpose".
 
 import io
 import json
+import random
 import shutil
 from pathlib import Path
 
@@ -259,9 +260,9 @@ def render_pdf(ops: list[tuple]) -> bytes:
     return buf.getvalue()
 
 
-def render_image(ops: list[tuple]) -> Image.Image:
+def render_image(ops: list[tuple], page: tuple[float, float] = (PAGE_W, PAGE_H)) -> Image.Image:
     s = PX_PER_PT
-    img = Image.new("RGB", (int(PAGE_W * s), int(PAGE_H * s)), "white")
+    img = Image.new("RGB", (int(page[0] * s), int(page[1] * s)), "white")
     draw = ImageDraw.Draw(img)
     fonts: dict = {}
     for op in ops:
@@ -277,12 +278,14 @@ def render_image(ops: list[tuple]) -> Image.Image:
     return img
 
 
-def scan_effect(img: Image.Image, angle: float, background: int) -> Image.Image:
-    """Make a clean render look like a cheap scan/photo: grey, tilted, blurred, noisy."""
+def scan_effect(img: Image.Image, angle: float, background: int, seed: int = 42) -> Image.Image:
+    """Make a clean render look like a cheap scan/photo: grey, tilted, blurred, noisy.
+    The noise comes from a seeded random generator, so every run produces identical files."""
     img = img.convert("L").rotate(angle, expand=True, fillcolor=background, resample=Image.BICUBIC)
     img = img.filter(ImageFilter.GaussianBlur(0.8))
-    noise = Image.effect_noise(img.size, 40)
-    return Image.blend(img, noise, 0.10)
+    rng = random.Random(seed)
+    noise = Image.frombytes("L", img.size, rng.randbytes(img.size[0] * img.size[1]))
+    return Image.blend(img, noise, 0.06)
 
 
 def expected(s: dict) -> dict:
@@ -340,6 +343,129 @@ def write_sample(spec: dict) -> str:
     return path.name
 
 
+# ---------------------------------------------------------------------------
+# Receipts (narrow thermal-paper photos) and non-invoice documents
+# ---------------------------------------------------------------------------
+
+RECEIPT = {
+    "id": "rcp_001_supermarket",
+    "purpose": "Phone photo of a narrow thermal POS receipt, VAT-exclusive, paid by card.",
+    "merchant_name": "FreshMart Supermarket", "merchant_address": "Plot 5 Admiralty Way, Lekki Phase 1, Lagos",
+    "merchant_tax_id": "11223344-0001", "receipt_number": "R-000913",
+    "date": ("15/11/2026", "2026-11-15"), "time": "18:42", "currency": "NGN",
+    "items": [("Peak Milk 400g", 2, 2850.00), ("Golden Penny Spaghetti 500g", 4, 1150.00),
+              ("Dettol Soap 110g", 3, 900.00), ("Bottled water 75cl x12", 1, 3200.00)],
+    "tax_rate": 0.075, "payment": "POS VISA ****4821", "payment_method": "card", "card_last4": "4821",
+}
+
+
+def write_receipt(r: dict) -> str:
+    width = 230.0  # ~80 mm till roll
+    f = fmt_us("N")  # cheap POS printers often print "N" instead of the ₦ glyph
+    ops: list[tuple] = []
+
+    def text(x, y, t, size=8, bold=False, align="l"):
+        ops.append(("text", x, y, t, size, bold, align, (0, 0, 0)))
+
+    text(width / 2 - 70, 30, r["merchant_name"].upper(), 11, bold=True)
+    text(15, 46, r["merchant_address"], 6.5)
+    text(15, 58, f"TIN: {r['merchant_tax_id']}", 7)
+    text(15, 76, f"Receipt: {r['receipt_number']}", 7.5)
+    text(15, 88, f"Date: {r['date'][0]}   Time: {r['time']}", 7.5)
+    y = 108
+    for desc, qty, price in r["items"]:
+        text(15, y, desc, 7.5)
+        text(15, y + 10, f"  {qty:g} x {price:,.2f}", 7)
+        text(width - 15, y + 10, f(round(qty * price, 2)), 7.5, align="r")
+        y += 24
+    subtotal = round(sum(q * p for _, q, p in r["items"]), 2)
+    tax = round(subtotal * r["tax_rate"], 2)
+    total = round(subtotal + tax, 2)
+    y += 6
+    ops.append(("line", 15, width - 15, y - 8))
+    for label, value, bold in (("SUBTOTAL", subtotal, False), ("VAT 7.5%", tax, False), ("TOTAL", total, True)):
+        text(15, y, label, 9 if bold else 7.5, bold=bold)
+        text(width - 15, y, f(value), 9 if bold else 7.5, bold=bold, align="r")
+        y += 14
+    text(15, y + 6, f"PAID: {r['payment']}", 7.5)
+    text(15, y + 26, "Thank you for shopping with us!", 7)
+    height = y + 50
+
+    photo = scan_effect(render_image(ops, page=(width, height)), angle=2.0, background=70, seed=7)
+    path = OUT / f"{r['id']}.jpg"
+    photo.save(path, format="JPEG", quality=70)
+
+    expected_doc = {
+        "doc_type": "receipt",
+        "purpose": r["purpose"],
+        "fields": {
+            "merchant_name": r["merchant_name"], "merchant_address": r["merchant_address"],
+            "merchant_tax_id": r["merchant_tax_id"], "receipt_number": r["receipt_number"],
+            "transaction_date": r["date"][1], "transaction_time": r["time"], "currency": r["currency"],
+            "subtotal": subtotal, "tax_amount": tax, "tip_amount": None, "total_amount": total,
+            "payment_method": r["payment_method"], "card_last4": r["card_last4"],
+            "line_items": [{"description": d, "quantity": q, "unit_price": p, "amount": round(q * p, 2)}
+                           for d, q, p in r["items"]],
+        },
+        "expected_issues": [],
+        "expected_duplicate_of": None,
+    }
+    (OUT / f"{r['id']}.expected.json").write_text(json.dumps(expected_doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path.name
+
+
+TEXT_DOCS = [
+    {
+        "id": "doc_001_contract",
+        "doc_type": "contract",
+        "purpose": "Service agreement: must be classified as a contract (no extraction schema yet).",
+        "lines": [
+            ("SERVICE AGREEMENT", 18, True), ("", 10, False),
+            ("This Service Agreement is made on 1 October 2026 between:", 10, False),
+            ("Brightpath Logistics Ltd, 4 Allen Avenue, Ikeja, Lagos (the \"Client\"), and", 10, False),
+            ("Delta Facility Management Ltd, 15 Awolowo Road, Ikoyi, Lagos (the \"Provider\").", 10, False),
+            ("", 10, False),
+            ("1. Services. The Provider shall supply office cleaning and generator maintenance.", 10, False),
+            ("2. Term. This Agreement runs for 12 months from 1 October 2026.", 10, False),
+            ("3. Fees. The Client shall pay NGN 250,000 per month plus VAT, invoiced monthly.", 10, False),
+            ("4. Payment. Invoices are payable within 30 days of receipt.", 10, False),
+            ("5. Termination. Either party may terminate with 60 days' written notice.", 10, False),
+            ("6. Governing law. This Agreement is governed by the laws of Lagos State, Nigeria.", 10, False),
+            ("", 10, False), ("", 10, False),
+            ("Signed for the Client: ____________________      Signed for the Provider: ____________________", 9, False),
+        ],
+    },
+    {
+        "id": "doc_002_unknown_menu",
+        "doc_type": "unknown",
+        "purpose": "Not a business document (a lunch menu). Must be classified unknown and rejected.",
+        "lines": [
+            ("Friday Team Lunch Menu", 18, True), ("", 10, False),
+            ("Starters: pepper soup, spring rolls, puff-puff", 11, False),
+            ("Mains: jollof rice with grilled chicken, fried plantain, coleslaw", 11, False),
+            ("Vegetarian: vegetable fried rice, moi moi", 11, False),
+            ("Drinks: zobo, chapman, bottled water", 11, False),
+            ("", 10, False),
+            ("Please tell Ada about allergies before Thursday.", 11, False),
+        ],
+    },
+]
+
+
+def write_text_doc(d: dict) -> str:
+    ops = []
+    y = 70
+    for text_, size, bold in d["lines"]:
+        ops.append(("text", 50, y, text_, size, bold, "l", (0, 0, 0)))
+        y += size + 9
+    path = OUT / f"{d['id']}.pdf"
+    path.write_bytes(render_pdf(ops))
+    expected_doc = {"doc_type": d["doc_type"], "purpose": d["purpose"], "fields": {},
+                    "expected_issues": [], "expected_duplicate_of": None}
+    (OUT / f"{d['id']}.expected.json").write_text(json.dumps(expected_doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path.name
+
+
 def write_edge_cases() -> list[str]:
     edge = OUT / "edge"
     edge.mkdir(exist_ok=True)
@@ -365,6 +491,9 @@ def main() -> None:
     (OUT / ".gitkeep").touch()
     for spec in SAMPLES:
         print("wrote", write_sample(spec))
+    print("wrote", write_receipt(RECEIPT))
+    for d in TEXT_DOCS:
+        print("wrote", write_text_doc(d))
     print("wrote edge/:", ", ".join(write_edge_cases()))
 
 

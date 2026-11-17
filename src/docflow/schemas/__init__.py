@@ -17,9 +17,11 @@ from docflow.schemas.common import (
     ValidationIssue,
 )
 from docflow.schemas.invoice import Invoice
+from docflow.schemas.receipt import Receipt
 
 SCHEMAS: dict[DocType, type[BaseModel]] = {
     DocType.INVOICE: Invoice,
+    DocType.RECEIPT: Receipt,
 }
 
 
@@ -41,7 +43,16 @@ def llm_json_schema(model: type[BaseModel]) -> dict[str, Any]:
                 # Keep a field-level description (e.g. "Payment due date.") over the generic one.
                 extra = {k: v for k, v in node.items() if k != "$ref"}
                 return {**resolved, **extra}
-            return {k: inline(v) for k, v in node.items()}
+            out = {k: inline(v) for k, v in node.items()}
+            # Every key must appear in the reply. Values may still be null, but the model can no
+            # longer silently skip fields (seen live: a near-empty reply that still "validated").
+            if isinstance(out.get("properties"), dict):
+                out["required"] = list(out["properties"])
+                out.pop("default", None)
+                for prop in out["properties"].values():
+                    if isinstance(prop, dict):
+                        prop.pop("default", None)
+            return out
         if isinstance(node, list):
             return [inline(item) for item in node]
         return node
@@ -55,6 +66,7 @@ __all__ = [
     "DocType",
     "Invoice",
     "ProcessingResult",
+    "Receipt",
     "Severity",
     "Status",
     "ValidationIssue",

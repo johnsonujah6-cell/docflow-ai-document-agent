@@ -1,0 +1,7 @@
+{
+  "doc_type": "contract",
+  "purpose": "Service agreement: must be classified as a contract (no extraction schema yet).",
+  "fields": {},
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}

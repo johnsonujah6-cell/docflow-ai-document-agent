@@ -1,0 +1,7 @@
+{
+  "doc_type": "unknown",
+  "purpose": "Not a business document (a lunch menu). Must be classified unknown and rejected.",
+  "fields": {},
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}
