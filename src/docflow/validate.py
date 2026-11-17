@@ -22,6 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel
 
+from docflow.config import Settings, get_settings
 from docflow.ingest import IngestedDocument
 from docflow.schemas import DocType, Severity, ValidationIssue
 from docflow.schemas.common import DateField, MoneyField, TextField
@@ -45,7 +46,7 @@ ISSUE_DATE_FIELDS = ("invoice_date", "transaction_date")
 KEY_GROUNDED_FIELDS = {"invoice_number", "total_amount", "receipt_number"}  # ungrounded = error, not warning
 
 
-Rule = Callable[[BaseModel, IngestedDocument | None, date], list[ValidationIssue]]
+Rule = Callable[[BaseModel, IngestedDocument | None, date, Settings], list[ValidationIssue]]
 
 
 def _ok(rule: str, message: str, field: str | None = None) -> ValidationIssue:
@@ -80,7 +81,7 @@ def _parse_iso(value: str) -> date | None:
 # Rules
 # ---------------------------------------------------------------------------
 
-def rule_required_fields(data: BaseModel, doc, today) -> list[ValidationIssue]:
+def rule_required_fields(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
     issues = []
     for name in getattr(type(data), "REQUIRED_FIELDS", ()):
         value = getattr(data, name).value
@@ -91,7 +92,7 @@ def rule_required_fields(data: BaseModel, doc, today) -> list[ValidationIssue]:
     return issues
 
 
-def rule_dates(data: BaseModel, doc, today) -> list[ValidationIssue]:
+def rule_dates(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
     issues = []
     parsed: dict[str, date] = {}
     for name, field in data:
@@ -125,26 +126,43 @@ def rule_dates(data: BaseModel, doc, today) -> list[ValidationIssue]:
 _NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})\b")
 
 
-def rule_ambiguous_dates(data: BaseModel, doc, today) -> list[ValidationIssue]:
-    """03/11/2026 is 3 November in Lagos and 11 March in New York. The model must pick one;
-    we make sure a human confirms it when the printed form allows both readings."""
+def rule_ambiguous_dates(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
+    """03/11/2026 is 3 November in Lagos and 11 March in New York.
+
+    - If the company has set DATE_ORDER (DMY or MDY), the model's reading must match it:
+      matching -> passes; contradicting -> ERROR (the model read it the other way round).
+    - If DATE_ORDER is empty, every ambiguous date becomes a WARNING for a human to confirm.
+    """
+    order = settings.date_order.strip().upper()
     issues = []
     for name, field in data:
         if not isinstance(field, DateField) or not field.evidence or field.value is None:
             continue
         m = _NUMERIC_DATE.search(field.evidence)
-        if m:
-            a, b = int(m.group(1)), int(m.group(2))
-            if a <= 12 and b <= 12 and a != b:
-                issues.append(_fail(
-                    "ambiguous_date",
-                    f"'{name}' printed as {m.group(0)} can be read day-first or month-first; read as {field.value}.",
-                    name, Severity.WARNING,
-                ))
+        if not m:
+            continue
+        a, b = int(m.group(1)), int(m.group(2))
+        if not (a <= 12 and b <= 12 and a != b):
+            continue  # unambiguous: one part is >12, or both parts are equal
+        read = _parse_iso(field.value)
+        if order in ("DMY", "MDY") and read is not None:
+            day, month = (a, b) if order == "DMY" else (b, a)
+            if (read.day, read.month) == (day, month):
+                issues.append(_ok("ambiguous_date", f"'{name}' {m.group(0)} read as {field.value}, consistent "
+                                  f"with company date order {order}.", name))
+            else:
+                issues.append(_fail("ambiguous_date", f"'{name}' printed as {m.group(0)} was read as {field.value}, "
+                                    f"which contradicts the company date order {order}.", name))
+        else:
+            issues.append(_fail(
+                "ambiguous_date",
+                f"'{name}' printed as {m.group(0)} can be read day-first or month-first; read as {field.value}.",
+                name, Severity.WARNING,
+            ))
     return issues
 
 
-def rule_currency(data: BaseModel, doc, today) -> list[ValidationIssue]:
+def rule_currency(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
     field = getattr(data, "currency", None)
     if not isinstance(field, TextField) or field.value is None:
         return []  # absence is handled by rule_required_fields
@@ -156,7 +174,7 @@ def rule_currency(data: BaseModel, doc, today) -> list[ValidationIssue]:
     return [_ok("currency_code", f"Currency {code} recognised.", "currency")]
 
 
-def rule_non_negative(data: BaseModel, doc, today) -> list[ValidationIssue]:
+def rule_non_negative(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
     issues = []
     for name, field in data:
         if isinstance(field, MoneyField) and field.value is not None and field.value < 0:
@@ -165,7 +183,7 @@ def rule_non_negative(data: BaseModel, doc, today) -> list[ValidationIssue]:
     return issues
 
 
-def rule_line_items(data: BaseModel, doc, today) -> list[ValidationIssue]:
+def rule_line_items(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
     items = getattr(data, "line_items", None)
     if not items:
         return [_fail("line_items_present", "No line items were extracted.", "line_items", Severity.WARNING)]
@@ -201,7 +219,7 @@ def rule_line_items(data: BaseModel, doc, today) -> list[ValidationIssue]:
     return issues
 
 
-def rule_totals(data: BaseModel, doc, today) -> list[ValidationIssue]:
+def rule_totals(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
     subtotal = _money(data.subtotal.value)
     total = _money(data.total_amount.value)
     if subtotal is None or total is None:
@@ -232,7 +250,7 @@ def _digits(text: str) -> str:
     return re.sub(r"\D", "", text)
 
 
-def rule_grounding(data: BaseModel, doc: IngestedDocument | None, today) -> list[ValidationIssue]:
+def rule_grounding(data: BaseModel, doc: IngestedDocument | None, today, settings) -> list[ValidationIssue]:
     """Is each value really on the document? Only possible when we have the PDF's own
     text layer (digital PDFs); for scans and photos the vision model is the only reader,
     so those rely on the other rules and on human review."""
@@ -289,12 +307,14 @@ def validate(
     data: BaseModel,
     doc: IngestedDocument | None = None,
     today: date | None = None,
+    settings: Settings | None = None,
 ) -> list[ValidationIssue]:
     """Run every rule for this document type. Never raises on bad data: bad data becomes issues."""
     today = today or date.today()
+    settings = settings or get_settings()
     issues: list[ValidationIssue] = []
     for rule in RULES.get(doc_type, []):
-        issues.extend(rule(data, doc, today))
+        issues.extend(rule(data, doc, today, settings))
     return issues
 
 

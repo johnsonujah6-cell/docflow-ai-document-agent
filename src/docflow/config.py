@@ -13,7 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # env_ignore_empty: "AUTO_APPROVE_MAX_TOTAL=" (blank) means "use the default", not "invalid number".
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True)
 
     # SecretStr hides the value if the settings object is ever printed or logged.
     gemini_api_key: SecretStr | None = None
@@ -33,6 +34,16 @@ class Settings(BaseSettings):
     # and very long documents are slow and expensive, so we refuse them early.
     max_file_mb: float = 20.0
     max_pages: int = 20
+
+    # Routing (step 6). These are business decisions, not technical ones: a stricter
+    # company raises the thresholds and sends more documents to human review.
+    field_confidence_threshold: float = 0.85    # required fields below this -> human review
+    classify_confidence_threshold: float = 0.80 # unsure what the document is -> human review
+    scan_confidence_factor: float = 0.95        # scans/photos can't be grounded, so trust them a bit less
+    auto_approve_max_total: float | None = None # e.g. 1000000: bigger documents always get a human
+    # How this company writes numeric dates: "DMY" (Nigeria, UK, EU), "MDY" (US), or "" to
+    # flag every ambiguous date like 03/11/2026 for review.
+    date_order: str = ""
 
     @property
     def model_chain(self) -> list[str]:

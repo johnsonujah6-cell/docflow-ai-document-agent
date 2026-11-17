@@ -21,4 +21,5 @@ uv run pytest               # run the test suite
 - [x] Step 3: LLM client (retries, backoff, model fallback, typed errors)
 - [x] Step 4: classify + extract (invoice, receipt), versioned prompts, injection defences
 - [x] Step 5: validation rules (required, dates, ambiguous dates, currency, line items, totals, grounding)
-- [ ] Steps 6–14: see `docs/` (coming)
+- [x] Step 6: confidence adjustment + routing (auto_approved / needs_review / rejected), DATE_ORDER setting
+- [ ] Steps 7–14: see `docs/` (coming)

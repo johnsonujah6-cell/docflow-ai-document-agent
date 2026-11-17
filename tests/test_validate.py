@@ -214,3 +214,27 @@ def test_grounding_skipped_for_scans():
 
 def test_unknown_doc_type_has_no_rules():
     assert validate(DocType.CONTRACT, good_invoice(), today=TODAY) == []
+
+
+# --- company date convention (DATE_ORDER) ----------------------------------------
+
+def test_dmy_company_accepts_day_first_reading(settings_env):
+    settings_env(DATE_ORDER="DMY")
+    issues = validate(DocType.INVOICE, good_invoice(), today=TODAY)  # 03/11/2026 read as 3 Nov
+
+    assert failed(issues) == []
+    assert any(i.rule == "ambiguous_date" and i.passed for i in issues)
+
+
+def test_dmy_company_rejects_month_first_reading(settings_env):
+    settings_env(DATE_ORDER="DMY")
+    inv = good_invoice(invoice_date=f("2026-03-11", "03/11/2026"), due_date=f(None))  # model read it US-style
+
+    errors = failed(validate(DocType.INVOICE, inv, today=TODAY), Severity.ERROR)
+    assert any(i.rule == "ambiguous_date" and "contradicts" in i.message for i in errors)
+
+
+def test_mdy_company_flags_day_first_reading(settings_env):
+    settings_env(DATE_ORDER="MDY")
+
+    assert "ambiguous_date" in rules_failed(validate(DocType.INVOICE, good_invoice(), today=TODAY), Severity.ERROR)
