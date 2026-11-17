@@ -1,0 +1,38 @@
+{
+  "doc_type": "invoice",
+  "purpose": "Printed total does NOT equal subtotal + tax (vendor error). Validation must flag it.",
+  "fields": {
+    "invoice_number": "SCS-0088",
+    "invoice_date": "2026-11-05",
+    "due_date": "2026-11-19",
+    "vendor_name": "Swift Courier Services",
+    "vendor_address": "7 Adeola Odeku Street, Victoria Island, Lagos",
+    "vendor_tax_id": "18273645-0001",
+    "customer_name": "Brightpath Logistics",
+    "customer_address": "4 Allen Avenue, Ikeja, Lagos",
+    "purchase_order_number": null,
+    "payment_terms": "Net 14",
+    "currency": "NGN",
+    "subtotal": 99000.0,
+    "tax_amount": 7425.0,
+    "total_amount": 109250.0,
+    "line_items": [
+      {
+        "description": "Same-day dispatch, Lagos",
+        "quantity": 12,
+        "unit_price": 4500.0,
+        "amount": 54000.0
+      },
+      {
+        "description": "Interstate delivery, Abuja",
+        "quantity": 3,
+        "unit_price": 15000.0,
+        "amount": 45000.0
+      }
+    ]
+  },
+  "expected_issues": [
+    "totals_mismatch"
+  ],
+  "expected_duplicate_of": null
+}

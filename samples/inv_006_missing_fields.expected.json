@@ -1,0 +1,33 @@
+{
+  "doc_type": "invoice",
+  "purpose": "No invoice number and no date printed. Must come back null (not invented) and go to review.",
+  "fields": {
+    "invoice_number": null,
+    "invoice_date": null,
+    "due_date": null,
+    "vendor_name": "Greenleaf Catering",
+    "vendor_address": "3 Bode Thomas Street, Surulere, Lagos",
+    "vendor_tax_id": null,
+    "customer_name": "Brightpath Logistics",
+    "customer_address": "4 Allen Avenue, Ikeja, Lagos",
+    "purchase_order_number": null,
+    "payment_terms": null,
+    "currency": "NGN",
+    "subtotal": 140000.0,
+    "tax_amount": null,
+    "total_amount": 140000.0,
+    "line_items": [
+      {
+        "description": "Staff lunch, 40 people",
+        "quantity": 40,
+        "unit_price": 3500.0,
+        "amount": 140000.0
+      }
+    ]
+  },
+  "expected_issues": [
+    "missing_required:invoice_number",
+    "missing_required:invoice_date"
+  ],
+  "expected_duplicate_of": null
+}

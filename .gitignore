@@ -1,0 +1,28 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Runtime data (database, uploaded documents, logs)
+data/
+*.db
+*.sqlite3
+logs/
+
+# Generated eval reports
+eval/reports/*
+!eval/reports/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

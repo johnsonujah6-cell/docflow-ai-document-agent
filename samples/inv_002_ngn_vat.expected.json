@@ -1,0 +1,42 @@
+{
+  "doc_type": "invoice",
+  "purpose": "Nigerian invoice: Naira symbol, 7.5% VAT, DD/MM/YYYY date.",
+  "fields": {
+    "invoice_number": "AOS-2026-0417",
+    "invoice_date": "2026-11-03",
+    "due_date": "2026-12-03",
+    "vendor_name": "Acme Office Supplies Ltd",
+    "vendor_address": "12 Marina Road, Lagos Island, Lagos",
+    "vendor_tax_id": "01234567-0001",
+    "customer_name": "Brightpath Logistics",
+    "customer_address": "4 Allen Avenue, Ikeja, Lagos",
+    "purchase_order_number": null,
+    "payment_terms": "Net 30",
+    "currency": "NGN",
+    "subtotal": 188500.0,
+    "tax_amount": 14137.5,
+    "total_amount": 202637.5,
+    "line_items": [
+      {
+        "description": "A4 paper (box of 5 reams)",
+        "quantity": 10,
+        "unit_price": 8500.0,
+        "amount": 85000.0
+      },
+      {
+        "description": "Printer toner cartridge",
+        "quantity": 2,
+        "unit_price": 42000.0,
+        "amount": 84000.0
+      },
+      {
+        "description": "Stapler, heavy duty",
+        "quantity": 3,
+        "unit_price": 6500.0,
+        "amount": 19500.0
+      }
+    ]
+  },
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}

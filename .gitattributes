@@ -1,0 +1,9 @@
+# Normalise text files; never touch line endings inside binary documents.
+* text=auto
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.tif binary
+*.tiff binary

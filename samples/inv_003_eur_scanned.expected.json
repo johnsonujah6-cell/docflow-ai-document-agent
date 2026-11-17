@@ -1,0 +1,42 @@
+{
+  "doc_type": "invoice",
+  "purpose": "Scanned PDF (image only, no text layer): needs OCR. German number format.",
+  "fields": {
+    "invoice_number": "RE-2026-0931",
+    "invoice_date": "2026-10-28",
+    "due_date": "2026-11-27",
+    "vendor_name": "Keller Maschinenbau GmbH",
+    "vendor_address": "Industriestrasse 14, 70565 Stuttgart, Germany",
+    "vendor_tax_id": "DE287364519",
+    "customer_name": "Brightpath Logistics",
+    "customer_address": "4 Allen Avenue, Ikeja, Lagos, Nigeria",
+    "purchase_order_number": "BPL-PO-2210",
+    "payment_terms": "30 days net",
+    "currency": "EUR",
+    "subtotal": 3480.0,
+    "tax_amount": 661.2,
+    "total_amount": 4141.2,
+    "line_items": [
+      {
+        "description": "Conveyor belt motor 2.2 kW",
+        "quantity": 2,
+        "unit_price": 1340.0,
+        "amount": 2680.0
+      },
+      {
+        "description": "Mounting bracket set",
+        "quantity": 4,
+        "unit_price": 87.5,
+        "amount": 350.0
+      },
+      {
+        "description": "Installation (flat fee)",
+        "quantity": 1,
+        "unit_price": 450.0,
+        "amount": 450.0
+      }
+    ]
+  },
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}

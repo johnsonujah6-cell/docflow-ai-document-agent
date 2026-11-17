@@ -1,0 +1,42 @@
+{
+  "doc_type": "invoice",
+  "purpose": "Same invoice as inv_001 sent again (marked COPY): different file bytes, same business key.",
+  "fields": {
+    "invoice_number": "BL-10482",
+    "invoice_date": "2026-11-03",
+    "due_date": "2026-12-03",
+    "vendor_name": "Brightline Software Inc.",
+    "vendor_address": "500 Market Street, Suite 210, San Francisco, CA 94105",
+    "vendor_tax_id": "94-3172650",
+    "customer_name": "Northwind Traders LLC",
+    "customer_address": "88 Harbor Blvd, Seattle, WA 98101",
+    "purchase_order_number": "PO-7731",
+    "payment_terms": "Net 30",
+    "currency": "USD",
+    "subtotal": 6300.0,
+    "tax_amount": 504.0,
+    "total_amount": 6804.0,
+    "line_items": [
+      {
+        "description": "Annual software license",
+        "quantity": 1,
+        "unit_price": 4800.0,
+        "amount": 4800.0
+      },
+      {
+        "description": "Onboarding workshop (hours)",
+        "quantity": 6,
+        "unit_price": 150.0,
+        "amount": 900.0
+      },
+      {
+        "description": "Priority support add-on",
+        "quantity": 1,
+        "unit_price": 600.0,
+        "amount": 600.0
+      }
+    ]
+  },
+  "expected_issues": [],
+  "expected_duplicate_of": "inv_001_usd_clean"
+}

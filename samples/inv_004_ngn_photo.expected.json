@@ -1,0 +1,36 @@
+{
+  "doc_type": "invoice",
+  "purpose": "Phone photo (JPEG) stored sideways with an EXIF rotation tag, tilted and noisy.",
+  "fields": {
+    "invoice_number": "MPH-5521",
+    "invoice_date": "2026-11-14",
+    "due_date": null,
+    "vendor_name": "Mainland Print Hub",
+    "vendor_address": "21 Herbert Macaulay Way, Yaba, Lagos",
+    "vendor_tax_id": "20981345-0001",
+    "customer_name": "Brightpath Logistics",
+    "customer_address": "4 Allen Avenue, Ikeja, Lagos",
+    "purchase_order_number": null,
+    "payment_terms": "Due on receipt",
+    "currency": "NGN",
+    "subtotal": 97000.0,
+    "tax_amount": 7275.0,
+    "total_amount": 104275.0,
+    "line_items": [
+      {
+        "description": "Branded delivery notes (booklets)",
+        "quantity": 50,
+        "unit_price": 1200.0,
+        "amount": 60000.0
+      },
+      {
+        "description": "Vinyl banner 2m x 1m",
+        "quantity": 2,
+        "unit_price": 18500.0,
+        "amount": 37000.0
+      }
+    ]
+  },
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}
