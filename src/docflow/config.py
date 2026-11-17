@@ -29,6 +29,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     log_level: str = "INFO"
+    log_format: str = "text"  # "text" for humans, "json" for log tools
 
     # Ingestion limits. Gemini accepts inline files up to about 20 MB per request,
     # and very long documents are slow and expensive, so we refuse them early.

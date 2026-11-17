@@ -137,7 +137,9 @@ class ProcessingResult(BaseModel):
     uncertain_fields: list[str] = Field(default_factory=list)  # below the confidence threshold
     duplicate_of: str | None = None
     review_reasons: list[str] = Field(default_factory=list)    # plain-English "why a human must look"
-    error: str | None = None
+    error: str | None = None          # machine-readable code + message when status is error/rejected
     model: str | None = None
+    prompt_version: str | None = None
+    usage: dict[str, int] = Field(default_factory=dict)  # tokens: {"input": n, "output": m, "llm_calls": k}
     processing_ms: int | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

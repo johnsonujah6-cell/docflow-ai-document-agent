@@ -158,7 +158,10 @@ class GeminiClient:
                         break  # retrying a retired model is pointless; go to the next one
                     if code not in RETRYABLE_STATUS:
                         raise LLMConfigError(f"Gemini refused the request ({code}): {exc.message}") from exc
-                    last_problem, last_was_bad_reply = f"{model}: HTTP {code}", False
+                    # Keep Google's explanation: for 429 it says whether the per-minute or the daily
+                    # quota ran out, which decides "retry in a minute" vs "retry tomorrow".
+                    detail = " ".join(str(exc.message or "").split())[:160]
+                    last_problem, last_was_bad_reply = f"{model}: HTTP {code} {detail}".strip(), False
                 except NETWORK_ERRORS as exc:  # timeouts and dropped connections
                     last_problem, last_was_bad_reply = f"{model}: {type(exc).__name__}", False
                 except _RetryableResponse as exc:
