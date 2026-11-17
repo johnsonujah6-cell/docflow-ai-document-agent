@@ -23,4 +23,5 @@ uv run pytest               # run the test suite
 - [x] Step 5: validation rules (required, dates, ambiguous dates, currency, line items, totals, grounding)
 - [x] Step 6: confidence adjustment + routing (auto_approved / needs_review / rejected), DATE_ORDER setting
 - [x] Step 7: duplicate detection (exact file, same document, possible duplicate)
-- [ ] Steps 8–14: see `docs/` (coming)
+- [x] Step 8: SQLite store, review queue (approve / correct / reject), audit log, correction examples
+- [ ] Steps 9–14: see `docs/` (coming)

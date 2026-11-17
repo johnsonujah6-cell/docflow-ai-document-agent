@@ -100,6 +100,7 @@ class DocType(StrEnum):
 class Status(StrEnum):
     AUTO_APPROVED = "auto_approved"  # passed every check, safe to post automatically
     NEEDS_REVIEW = "needs_review"    # a human must look (low confidence or failed rule)
+    APPROVED = "approved"            # a human reviewed it (possibly corrected it) and approved it
     REJECTED = "rejected"            # not a supported document, or unusable file
     DUPLICATE = "duplicate"          # already processed before
     ERROR = "error"                  # processing failed (e.g. API down); safe to retry
@@ -128,7 +129,9 @@ class ProcessingResult(BaseModel):
     doc_type: DocType = DocType.UNKNOWN
     doc_type_confidence: float = 0.0
     status: Status
+    doc_confidence: float | None = None  # weakest-link score from routing (step 6)
     fields: dict[str, Any] = Field(default_factory=dict)  # the extraction, e.g. Invoice.model_dump()
+    field_confidence: dict[str, float] = Field(default_factory=dict)  # adjusted per-field scores
     validation: list[ValidationIssue] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)    # required but null
     uncertain_fields: list[str] = Field(default_factory=list)  # below the confidence threshold
