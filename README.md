@@ -20,4 +20,5 @@ uv run pytest               # run the test suite
 - [x] Step 2: ingestion + sample documents
 - [x] Step 3: LLM client (retries, backoff, model fallback, typed errors)
 - [x] Step 4: classify + extract (invoice, receipt), versioned prompts, injection defences
-- [ ] Steps 5–14: see `docs/` (coming)
+- [x] Step 5: validation rules (required, dates, ambiguous dates, currency, line items, totals, grounding)
+- [ ] Steps 6–14: see `docs/` (coming)
