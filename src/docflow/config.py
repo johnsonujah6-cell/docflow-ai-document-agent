@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     # SecretStr hides the value if the settings object is ever printed or logged.
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
+    # Tried in order when the main model is overloaded or retired. Comma-separated in .env.
+    gemini_fallback_models: str = "gemini-3.5-flash,gemini-3.5-flash-lite"
+
+    # LLM call behaviour
+    llm_timeout_s: float = 90.0          # give up on a single request after this long
+    llm_max_attempts: int = 3            # attempts per model before moving to the next model
+    llm_max_output_tokens: int = 16384   # hard cap on response size (controls cost and runaway output)
+
     data_dir: Path = Path("data")
     log_level: str = "INFO"
 
@@ -25,6 +33,12 @@ class Settings(BaseSettings):
     # and very long documents are slow and expensive, so we refuse them early.
     max_file_mb: float = 20.0
     max_pages: int = 20
+
+    @property
+    def model_chain(self) -> list[str]:
+        """Main model first, then fallbacks, without duplicates or blanks."""
+        chain = [self.gemini_model, *self.gemini_fallback_models.split(",")]
+        return list(dict.fromkeys(m.strip() for m in chain if m.strip()))
 
 
 @lru_cache

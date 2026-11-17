@@ -18,4 +18,5 @@ uv run pytest               # run the test suite
 - [x] Step 0: project setup, config, Gemini smoke test
 - [x] Step 1: schemas (common envelope + invoice)
 - [x] Step 2: ingestion + sample documents
-- [ ] Steps 3–14: see `docs/` (coming)
+- [x] Step 3: LLM client (retries, backoff, model fallback, typed errors)
+- [ ] Steps 4–14: see `docs/` (coming)
