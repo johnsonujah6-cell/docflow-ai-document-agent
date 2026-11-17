@@ -29,6 +29,7 @@ from pydantic import BaseModel
 
 from docflow.classify import Classification
 from docflow.config import Settings, get_settings
+from docflow.dedupe import DuplicateKind, DuplicateMatch
 from docflow.ingest import IngestedDocument
 from docflow.schemas import SCHEMAS, DocType, Severity, Status, ValidationIssue
 from docflow.schemas.common import DateField, MoneyField, TextField
@@ -45,6 +46,7 @@ class Decision:
     missing_fields: list[str] = field(default_factory=list)
     uncertain_fields: list[str] = field(default_factory=list)
     review_reasons: list[str] = field(default_factory=list)
+    duplicate_of: str | None = None
 
 
 def adjust_field_confidence(
@@ -78,10 +80,16 @@ def decide(
     issues: list[ValidationIssue],
     doc: IngestedDocument | None = None,
     settings: Settings | None = None,
+    duplicate: DuplicateMatch | None = None,
 ) -> Decision:
     settings = settings or get_settings()
     c = classification
     pct = f"{c.confidence:.0%}"
+
+    # A confirmed duplicate is never processed again, however good the extraction is.
+    if duplicate is not None and duplicate.kind in (DuplicateKind.EXACT_FILE, DuplicateKind.SAME_DOCUMENT):
+        return Decision(Status.DUPLICATE, c.confidence, review_reasons=[duplicate.message],
+                        duplicate_of=duplicate.duplicate_of)
 
     # Not a business document at all -> reject (nothing for a human to process).
     if c.doc_type == DocType.UNKNOWN:
@@ -95,6 +103,8 @@ def decide(
                                         "but automatic extraction is not set up for this type yet."])
 
     reasons: list[str] = []
+    if duplicate is not None:  # POSSIBLE duplicate: a human decides
+        reasons.append(duplicate.message)
     if c.suspicious_instructions:
         reasons.append("The document contains text that tries to instruct an AI system. "
                        "Verify every value against the original before acting on it.")
@@ -138,4 +148,5 @@ def decide(
         missing_fields=missing,
         uncertain_fields=uncertain,
         review_reasons=reasons,
+        duplicate_of=duplicate.duplicate_of if duplicate is not None else None,
     )

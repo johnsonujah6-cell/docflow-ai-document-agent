@@ -23,8 +23,10 @@ class Invoice(BaseModel):
         "currency",
         "total_amount",
     )
-    # Fields used to recognise the same invoice sent twice (used in step 7).
-    DUPLICATE_KEY_FIELDS: ClassVar[tuple[str, ...]] = ("vendor_name", "invoice_number", "total_amount")
+    # Fields used to recognise the same invoice sent twice (step 7, docflow.dedupe).
+    PARTY_FIELD: ClassVar[str] = "vendor_name"         # who issued it
+    REFERENCE_FIELD: ClassVar[str] = "invoice_number"  # their document number
+    DATE_FIELD: ClassVar[str] = "invoice_date"
 
     invoice_number: TextField = Field(default_factory=TextField, description="Invoice number/ID assigned by the vendor.")
     invoice_date: DateField = Field(default_factory=DateField, description="Date the invoice was issued.")

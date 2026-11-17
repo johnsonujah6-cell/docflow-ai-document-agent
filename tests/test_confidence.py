@@ -145,3 +145,28 @@ def test_low_confidence_is_not_repeated_for_fields_already_explained_by_an_error
 
     assert not any("Low confidence" in r for r in d.review_reasons)
     assert "total_amount" in d.uncertain_fields  # still marked uncertain for the reviewer's UI
+
+
+# --- duplicates -------------------------------------------------------------------------
+
+def test_confirmed_duplicate_is_never_approved_even_if_perfect():
+    from docflow.dedupe import DuplicateKind, DuplicateMatch
+
+    dup = DuplicateMatch(DuplicateKind.SAME_DOCUMENT, "doc_1", "Same vendor, document number and total as doc_1.")
+    inv = good_invoice()
+    d = decide(cls(), inv, validate(DocType.INVOICE, inv, today=TODAY, settings=DMY), settings=DMY, duplicate=dup)
+
+    assert d.status == Status.DUPLICATE
+    assert d.duplicate_of == "doc_1"
+
+
+def test_possible_duplicate_goes_to_review_naming_the_earlier_document():
+    from docflow.dedupe import DuplicateKind, DuplicateMatch
+
+    dup = DuplicateMatch(DuplicateKind.POSSIBLE, "doc_1", "Possible duplicate of doc_1: same vendor and total.")
+    inv = good_invoice()
+    d = decide(cls(), inv, validate(DocType.INVOICE, inv, today=TODAY, settings=DMY), settings=DMY, duplicate=dup)
+
+    assert d.status == Status.NEEDS_REVIEW
+    assert d.duplicate_of == "doc_1"
+    assert "doc_1" in d.review_reasons[0]

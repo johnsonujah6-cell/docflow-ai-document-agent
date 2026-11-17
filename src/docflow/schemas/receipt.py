@@ -14,7 +14,10 @@ from docflow.schemas.common import DateField, LineItem, MoneyField, TextField
 
 class Receipt(BaseModel):
     REQUIRED_FIELDS: ClassVar[tuple[str, ...]] = ("merchant_name", "transaction_date", "currency", "total_amount")
-    DUPLICATE_KEY_FIELDS: ClassVar[tuple[str, ...]] = ("merchant_name", "transaction_date", "total_amount")
+    # Duplicate detection (step 7, docflow.dedupe)
+    PARTY_FIELD: ClassVar[str] = "merchant_name"
+    REFERENCE_FIELD: ClassVar[str] = "receipt_number"
+    DATE_FIELD: ClassVar[str] = "transaction_date"
 
     merchant_name: TextField = Field(default_factory=TextField, description="Shop or business that issued the receipt.")
     merchant_address: TextField = Field(default_factory=TextField)
