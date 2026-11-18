@@ -1,0 +1,62 @@
+{
+  "doc_type": "bank_statement",
+  "purpose": "Digital bank statement: balances close exactly; only the last 4 account digits may be kept.",
+  "fields": {
+    "bank_name": "Harbor Trust Bank Plc",
+    "account_holder": "Brightpath Logistics Ltd",
+    "account_number_last4": "7310",
+    "statement_period_start": "2026-10-01",
+    "statement_period_end": "2026-10-31",
+    "currency": "NGN",
+    "opening_balance": 1250000.0,
+    "total_credits": 770000.0,
+    "total_debits": 888315.0,
+    "closing_balance": 1131685.0,
+    "transactions": [
+      {
+        "date": "2026-10-02",
+        "description": "Transfer from Northwind Traders",
+        "credit": 450000.0,
+        "debit": null,
+        "balance": 1700000.0
+      },
+      {
+        "date": "2026-10-05",
+        "description": "POS FreshMart Supermarket",
+        "credit": null,
+        "debit": 17415.0,
+        "balance": 1682585.0
+      },
+      {
+        "date": "2026-10-10",
+        "description": "Salary payments October",
+        "credit": null,
+        "debit": 600000.0,
+        "balance": 1082585.0
+      },
+      {
+        "date": "2026-10-15",
+        "description": "Delta Facility Management Ltd",
+        "credit": null,
+        "debit": 268750.0,
+        "balance": 813835.0
+      },
+      {
+        "date": "2026-10-22",
+        "description": "Transfer from Swift Courier Services",
+        "credit": 320000.0,
+        "debit": null,
+        "balance": 1133835.0
+      },
+      {
+        "date": "2026-10-30",
+        "description": "Account maintenance charge",
+        "credit": null,
+        "debit": 2150.0,
+        "balance": 1131685.0
+      }
+    ]
+  },
+  "expected_issues": [],
+  "expected_duplicate_of": null
+}

@@ -1,7 +1,25 @@
 {
   "doc_type": "contract",
-  "purpose": "Service agreement: must be classified as a contract (no extraction schema yet).",
-  "fields": {},
-  "expected_issues": [],
+  "purpose": "Unsigned service agreement: key terms extracted; always routed to a human; unsigned flagged.",
+  "fields": {
+    "contract_title": "Service Agreement",
+    "contract_number": null,
+    "client_name": "Brightpath Logistics Ltd",
+    "provider_name": "Delta Facility Management Ltd",
+    "agreement_date": "2026-10-01",
+    "effective_date": "2026-10-01",
+    "end_date": null,
+    "term_months": 12,
+    "fee_amount": 250000.0,
+    "fee_frequency": "monthly",
+    "currency": "NGN",
+    "payment_due_days": 30,
+    "termination_notice_days": 60,
+    "governing_law": "Lagos State, Nigeria",
+    "is_signed": "no"
+  },
+  "expected_issues": [
+    "contract_signed"
+  ],
   "expected_duplicate_of": null
 }

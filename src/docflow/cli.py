@@ -35,8 +35,10 @@ def _summary(r: ProcessingResult) -> str:
         lines.append(f"    type: {r.doc_type} ({r.doc_type_confidence:.0%})   confidence: "
                      f"{r.doc_confidence if r.doc_confidence is not None else '-'}   model: {r.model or '-'}"
                      f"   {r.processing_ms or 0} ms   tokens: {r.usage.get('input', 0)}+{r.usage.get('output', 0)}")
-    key_fields = ("vendor_name", "merchant_name", "invoice_number", "receipt_number", "invoice_date",
-                  "transaction_date", "currency", "total_amount")
+    key_fields = ("vendor_name", "merchant_name", "provider_name", "client_name", "bank_name", "shipper_name",
+                  "invoice_number", "receipt_number", "document_number", "invoice_date", "transaction_date",
+                  "effective_date", "statement_period_end", "ship_date", "currency", "total_amount", "fee_amount",
+                  "closing_balance", "total_packages")
     shown = [f"{k}={r.fields[k]['value']}" for k in key_fields
              if isinstance(r.fields.get(k), dict) and r.fields[k].get("value") is not None]
     if shown:

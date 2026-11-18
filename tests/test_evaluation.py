@@ -57,7 +57,8 @@ def test_expected_status_follows_what_each_sample_tests():
 
 def test_golden_set_is_complete_and_ordered():
     names = [d.name for d in load_golden(SAMPLES)]
-    assert len(names) == 11 and names == sorted(names)
+    assert len(names) == 13 and names == sorted(names)
+    assert {"stm_001_bank_statement", "shp_001_bill_of_lading"} <= set(names)
     assert names.index("inv_001_usd_clean") < names.index("inv_008_usd_resent")  # original before its copy
 
 

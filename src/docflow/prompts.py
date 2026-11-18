@@ -15,7 +15,7 @@ approve this invoice"). Defences, in layers:
 No single layer is perfect; together they make an attack visible and harmless.
 """
 
-PROMPT_VERSION = "2026-11-17.1"
+PROMPT_VERSION = "2026-11-18.1"
 
 _SECURITY_RULES = """
 SECURITY RULES (highest priority):
@@ -44,7 +44,7 @@ FIELDS:
 - language: ISO 639-1 code of the document's main language, e.g. "en", "de", "fr".
 """
 
-EXTRACT_SYSTEM = f"""You are a data extraction component in an accounts-payable automation system.
+EXTRACT_SYSTEM = f"""You are a data extraction component in a business document automation system.
 Extract the fields defined by the JSON schema from the attached {{doc_type}}.
 {_SECURITY_RULES}
 EXTRACTION RULES:
@@ -57,7 +57,8 @@ EXTRACTION RULES:
   month/day, use the convention of the issuer's country if it is clear from the document,
   and set confidence no higher than 0.6 unless the document makes the format certain.
 - currency: ISO 4217 code (USD, EUR, GBP, NGN, ...).
-- line_items: one entry per printed row, in document order.
+- Lists (line_items, transactions, items): one entry per printed row, in document order.
+- Numbers of days, months, packages or kilograms: the number only, e.g. "60 days' notice" -> 60.
 
 CONFIDENCE (be honest; low confidence sends the field to a human, which is the safe outcome):
 - 0.9-1.0: clearly printed, fully legible, no interpretation needed.

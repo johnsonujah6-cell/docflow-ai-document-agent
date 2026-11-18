@@ -97,7 +97,7 @@ def expected_status(truth: dict) -> str:
     doc_type = DocType(truth["doc_type"])
     if doc_type == DocType.UNKNOWN:
         return Status.REJECTED.value
-    if doc_type not in SCHEMAS or truth.get("expected_issues"):
+    if doc_type not in SCHEMAS or getattr(SCHEMAS[doc_type], "ALWAYS_REVIEW", None) or truth.get("expected_issues"):
         return Status.NEEDS_REVIEW.value
     return Status.AUTO_APPROVED.value
 
@@ -163,8 +163,9 @@ class DocScore:
 
 
 def _line_item_matches(got: dict, expected: dict) -> bool:
-    return (same_value(got.get("amount"), expected.get("amount"))
-            and same_value(got.get("description"), expected.get("description")))
+    """A table row is right when every column the truth lists is right (invoice lines,
+    statement transactions, shipping items alike)."""
+    return all(same_value(got.get(k), v) for k, v in expected.items() if k != "confidence")
 
 
 def score_document(golden: GoldenDoc, result: ProcessingResult) -> DocScore:
@@ -180,8 +181,10 @@ def score_document(golden: GoldenDoc, result: ProcessingResult) -> DocScore:
     # (An exact duplicate is stopped before extraction; that's correct and judged by routing.)
     if not truth.get("fields") or not result.fields:
         return score
+    table = None  # the document's table: line_items, transactions or items
     for name, expected in truth["fields"].items():
-        if name == "line_items":
+        if isinstance(expected, list):
+            table = name
             continue
         got_field = result.fields.get(name) or {}
         score.fields.append(FieldScore(
@@ -189,8 +192,8 @@ def score_document(golden: GoldenDoc, result: ProcessingResult) -> DocScore:
             got=got_field.get("value"), model_confidence=got_field.get("confidence"),
             adjusted_confidence=result.field_confidence.get(name),
         ))
-    expected_items = truth["fields"].get("line_items") or []
-    got_items = result.fields.get("line_items") or []
+    expected_items = truth["fields"].get(table) or [] if table else []
+    got_items = result.fields.get(table) or [] if table else []
     score.line_items_expected, score.line_items_got = len(expected_items), len(got_items)
     # Items are compared in order: the n-th printed line must be the n-th extracted line.
     score.line_items_correct = sum(1 for g, e in zip(got_items, expected_items) if _line_item_matches(g, e))
@@ -286,7 +289,7 @@ def render_markdown(scores: list[DocScore], summary: dict, title: str, meta: dic
             f"| Field accuracy | {_pct(s['field_accuracy'])} | {s['fields_total']} fields, exact match incl. correctly empty |",
             f"| Precision | {_pct(s['precision'])} | when it fills a value, it is right |",
             f"| Recall | {_pct(s['recall'])} | values on the document that it found |",
-            f"| Line-item accuracy | {_pct(s['line_item_accuracy'])} | description + amount, in order |",
+            f"| Table-row accuracy | {_pct(s['line_item_accuracy'])} | line items / transactions / goods lines: every column right, in order |",
             f"| Routing accuracy | {_pct(s['routing_accuracy'])} | right status (auto / review / duplicate / rejected) |",
             f"| Issue detection | {_pct(s['issue_detection'])} | built-in problems that validation caught |",
             f"| **Unsafe auto-approvals** | **{len(s['unsafe_auto_approvals'])}** "

@@ -104,7 +104,7 @@ def test_extract_receipt_schema():
     assert "card_last4" in fake.requests[0]["config"].response_json_schema["properties"]
 
 
-@pytest.mark.parametrize("doc_type", [DocType.CONTRACT, DocType.UNKNOWN])
+@pytest.mark.parametrize("doc_type", [DocType.UNKNOWN])
 def test_unsupported_type_refused_without_calling_the_api(invoice_doc, doc_type):
     client, fake, _ = make_client([])
 

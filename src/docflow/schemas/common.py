@@ -65,6 +65,13 @@ class MoneyField(_BaseField):
     )
 
 
+class NumberField(MoneyField):
+    """A plain quantity that isn't money (days, months, packages, kilograms).
+    Subclass of MoneyField on purpose: it gets the same number checks (grounding, non-negative)."""
+
+    value: float | None = Field(default=None, description="The number only, without units. Null if not present.")
+
+
 class DateField(_BaseField):
     value: str | None = Field(
         default=None,

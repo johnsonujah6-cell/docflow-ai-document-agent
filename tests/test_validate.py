@@ -213,7 +213,7 @@ def test_grounding_skipped_for_scans():
 
 
 def test_unknown_doc_type_has_no_rules():
-    assert validate(DocType.CONTRACT, good_invoice(), today=TODAY) == []
+    assert validate(DocType.UNKNOWN, good_invoice(), today=TODAY) == []
 
 
 # --- company date convention (DATE_ORDER) ----------------------------------------

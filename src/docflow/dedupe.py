@@ -121,14 +121,21 @@ def document_keys(doc_type: DocType, data: BaseModel) -> DocumentKeys:
     party = normalize_party(getattr(data, party_field).value)
     reference = normalize_reference(getattr(data, schema.REFERENCE_FIELD).value)
     doc_date = _parse_date(getattr(data, schema.DATE_FIELD).value)
-    total = to_cents(data.total_amount.value)
+    # The amount that identifies the document: total for invoices/receipts, closing balance for
+    # statements, fee for contracts. Shipping documents have none (AMOUNT_FIELD = None).
+    amount_field = getattr(schema, "AMOUNT_FIELD", "total_amount")
+    total = to_cents(getattr(data, amount_field).value) if amount_field else None
+    amount_ok = total is not None or amount_field is None
 
     key = None
-    if party and total is not None and (reference or doc_date):
+    if party and amount_ok and (reference or doc_date):
         # With a document number: vendor + number + total. Without one (common on receipts):
         # vendor + date + total. Hashed so the key is short and reveals nothing when logged.
+        # Some types also need the date (a bank account's number is the same every month).
         anchor = f"ref:{reference}" if reference else f"date:{doc_date.isoformat()}"
-        raw = f"{doc_type.value}|{party}|{anchor}|{total}"
+        if reference and getattr(schema, "KEY_INCLUDES_DATE", False):
+            anchor += f"|date:{doc_date.isoformat() if doc_date else '-'}"
+        raw = f"{doc_type.value}|{party}|{anchor}|{total if total is not None else '-'}"
         key = hashlib.sha256(raw.encode()).hexdigest()
     return DocumentKeys(key, party, reference, total, doc_date)
 

@@ -42,8 +42,17 @@ KNOWN_CURRENCIES = {
     "BRL", "MXN", "SGD", "HKD", "TRY",
 }
 
-ISSUE_DATE_FIELDS = ("invoice_date", "transaction_date")
-KEY_GROUNDED_FIELDS = {"invoice_number", "total_amount", "receipt_number"}  # ungrounded = error, not warning
+# Dates that record something that already happened: they can't be in the future.
+ISSUE_DATE_FIELDS = ("invoice_date", "transaction_date", "agreement_date", "statement_period_end")
+# (earlier, later, rule name): the second date must not come before the first.
+DATE_PAIRS = (
+    ("invoice_date", "due_date", "due_after_issue"),
+    ("effective_date", "end_date", "date_sequence"),
+    ("statement_period_start", "statement_period_end", "date_sequence"),
+    ("ship_date", "delivery_date", "date_sequence"),
+)
+# Ungrounded = error, not warning: these identify the document or move money.
+KEY_GROUNDED_FIELDS = {"invoice_number", "total_amount", "receipt_number", "document_number", "closing_balance"}
 
 
 Rule = Callable[[BaseModel, IngestedDocument | None, date, Settings], list[ValidationIssue]]
@@ -114,12 +123,12 @@ def rule_dates(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
             else:
                 issues.append(_ok("date_range", f"'{name}' {d} is in a plausible range.", name))
 
-    if "due_date" in parsed and "invoice_date" in parsed:
-        if parsed["due_date"] < parsed["invoice_date"]:
-            issues.append(_fail("due_after_issue", f"Due date {parsed['due_date']} is before invoice date "
-                                f"{parsed['invoice_date']}.", "due_date"))
-        else:
-            issues.append(_ok("due_after_issue", "Due date is on or after the invoice date.", "due_date"))
+    for first, second, rule in DATE_PAIRS:
+        if first in parsed and second in parsed:
+            if parsed[second] < parsed[first]:
+                issues.append(_fail(rule, f"'{second}' {parsed[second]} is before '{first}' {parsed[first]}.", second))
+            else:
+                issues.append(_ok(rule, f"'{second}' is on or after '{first}'.", second))
     return issues
 
 
@@ -273,18 +282,107 @@ def rule_grounding(data: BaseModel, doc: IngestedDocument | None, today, setting
         if isinstance(field, MoneyField):
             # The evidence exists; does it actually contain this number? (Catches "right
             # quote, wrong value" e.g. evidence "₦12,675.00" but value 12765.)
-            cents = _digits(f"{_money(field.value):.2f}")
-            whole = _digits(f"{_money(field.value):.0f}") if _money(field.value) == _money(field.value).to_integral() else None
+            # Accepted spellings of the number: "1250.50", "1250" (whole amounts), "1240.5" (weights).
+            forms = {_digits(f"{_money(field.value):.2f}"),
+                     _digits(format(Decimal(str(field.value)).normalize(), "f"))}
+            if _money(field.value) == _money(field.value).to_integral():
+                forms.add(_digits(f"{_money(field.value):.0f}"))
             ev = _digits(field.evidence)
-            if cents not in ev and (whole is None or whole not in ev):
+            if not any(f in ev for f in forms):
                 issues.append(_fail("grounded", f"'{name}' value {field.value} does not match its evidence "
                                     f"{field.evidence!r}.", name, severity))
                 continue
-            if cents not in page_digits and (whole is None or whole not in page_digits):
+            if not any(f in page_digits for f in forms):
                 issues.append(_fail("grounded", f"'{name}' value {field.value} not found in the document.", name, severity))
                 continue
         issues.append(_ok("grounded", f"'{name}' found in the document text.", name))
     return issues
+
+
+# --- bank statements -----------------------------------------------------------------
+
+def rule_statement_balance(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
+    """opening + credits - debits must equal closing, to the cent. Checked three ways:
+    with the transaction lines, with the printed totals, and line by line (running balance)."""
+    opening, closing = _money(data.opening_balance.value), _money(data.closing_balance.value)
+    if opening is None or closing is None:
+        return []  # missing balances are reported by rule_required_fields
+    issues = []
+    txs = data.transactions
+    if not txs:
+        issues.append(_fail("transactions_present", "No transactions were extracted.", "transactions", Severity.WARNING))
+    else:
+        credits = sum((_money(t.credit) or Decimal("0") for t in txs), Decimal("0"))
+        debits = sum((_money(t.debit) or Decimal("0") for t in txs), Decimal("0"))
+        expected = opening + credits - debits
+        if expected == closing:
+            issues.append(_ok("statement_balance", f"{_fmt(opening)} + {_fmt(credits)} - {_fmt(debits)} = closing "
+                              f"{_fmt(closing)}.", "closing_balance"))
+        else:
+            issues.append(_fail("statement_balance", f"Opening {_fmt(opening)} + credits {_fmt(credits)} - debits "
+                                f"{_fmt(debits)} = {_fmt(expected)}, but the closing balance is {_fmt(closing)} "
+                                f"(difference {_fmt(closing - expected)}). A transaction is missing or misread.",
+                                "closing_balance"))
+        for name, lines_total in (("total_credits", credits), ("total_debits", debits)):
+            printed = _money(getattr(data, name).value)
+            if printed is not None and printed != lines_total:
+                issues.append(_fail("statement_totals", f"Transactions add up to {_fmt(lines_total)}, but the printed "
+                                    f"{name.replace('_', ' ')} is {_fmt(printed)}.", name))
+        running = opening
+        for i, t in enumerate(txs, start=1):
+            running += (_money(t.credit) or Decimal("0")) - (_money(t.debit) or Decimal("0"))
+            printed = _money(t.balance)
+            if printed is not None and printed != running:
+                issues.append(_fail("running_balance", f"Line {i}: balance should be {_fmt(running)} but shows "
+                                    f"{_fmt(printed)}.", "transactions", Severity.WARNING))
+                break  # one message is enough; every later line would repeat it
+    return issues
+
+
+# --- shipping documents -----------------------------------------------------------------
+
+WEIGHT_TOLERANCE = Decimal("0.01")  # 1%: packaging weight is sometimes added only to the total
+
+
+def rule_shipping_totals(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
+    items = data.items
+    if not items:
+        return [_fail("items_present", "No goods lines were extracted.", "items", Severity.WARNING)]
+    issues = []
+    total_packages = data.total_packages.value
+    packages = [it.packages for it in items]
+    if total_packages is not None and all(p is not None for p in packages):
+        counted = sum(Decimal(str(p)) for p in packages)
+        declared = Decimal(str(total_packages))
+        plain = lambda d: format(d.normalize(), "f")  # noqa: E731  18.0 -> "18"
+        if counted == declared:
+            issues.append(_ok("packages_match", f"Lines add up to the {plain(declared)} packages declared.",
+                              "total_packages"))
+        else:
+            issues.append(_fail("packages_match", f"Goods lines add up to {plain(counted)} packages, but the document "
+                                f"declares {plain(declared)}. Count the delivery before signing for it.",
+                                "total_packages"))
+    gross = data.gross_weight_kg.value
+    weights = [it.weight_kg for it in items]
+    if gross is not None and all(w is not None for w in weights):
+        weighed = sum(Decimal(str(w)) for w in weights)
+        gross_d = Decimal(str(gross))
+        if abs(weighed - gross_d) > WEIGHT_TOLERANCE * gross_d:
+            issues.append(_fail("weight_match", f"Goods lines weigh {weighed:,} kg, but the gross weight is "
+                                f"{gross_d:,} kg.", "gross_weight_kg", Severity.WARNING))
+        else:
+            issues.append(_ok("weight_match", "Line weights add up to the gross weight.", "gross_weight_kg"))
+    return issues
+
+
+# --- contracts -----------------------------------------------------------------------
+
+def rule_contract_signed(data: BaseModel, doc, today, settings) -> list[ValidationIssue]:
+    signed = (data.is_signed.value or "").strip().casefold()
+    if signed == "yes":
+        return [_ok("contract_signed", "The contract appears to be signed.", "is_signed")]
+    return [_fail("contract_signed", "The contract does not appear to be signed (blank or missing signatures). "
+                  "An unsigned copy may not be the final version.", "is_signed", Severity.WARNING)]
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +397,13 @@ _MONEY_DOC_RULES: list[Rule] = [
 RULES: dict[DocType, list[Rule]] = {
     DocType.INVOICE: _MONEY_DOC_RULES,
     DocType.RECEIPT: _MONEY_DOC_RULES,
+    DocType.CONTRACT: [rule_required_fields, rule_dates, rule_ambiguous_dates, rule_currency, rule_non_negative,
+                       rule_contract_signed, rule_grounding],
+    # No non-negative rule: an overdrawn account legitimately has a negative balance.
+    DocType.BANK_STATEMENT: [rule_required_fields, rule_dates, rule_ambiguous_dates, rule_currency,
+                             rule_statement_balance, rule_grounding],
+    DocType.SHIPPING_DOCUMENT: [rule_required_fields, rule_dates, rule_ambiguous_dates, rule_non_negative,
+                                rule_shipping_totals, rule_grounding],
 }
 
 

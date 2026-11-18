@@ -1,0 +1,38 @@
+{
+  "doc_type": "shipping_document",
+  "purpose": "Bill of lading declaring 19 packages while the goods lines add up to 18. Must be flagged.",
+  "fields": {
+    "document_kind": "bill_of_lading",
+    "document_number": "CFL-BL-55120",
+    "ship_date": "2026-11-10",
+    "delivery_date": "2026-11-14",
+    "shipper_name": "Acme Office Supplies Ltd",
+    "consignee_name": "Brightpath Logistics",
+    "carrier_name": "Coastline Freight Ltd",
+    "origin": "Apapa Port, Lagos",
+    "destination": "Port Harcourt, Rivers State",
+    "total_packages": 19,
+    "gross_weight_kg": 352.5,
+    "items": [
+      {
+        "description": "A4 paper, boxes of 5 reams",
+        "packages": 10,
+        "weight_kg": 250.0
+      },
+      {
+        "description": "Printer toner cartridges",
+        "packages": 2,
+        "weight_kg": 12.5
+      },
+      {
+        "description": "Office chairs, flat-packed",
+        "packages": 6,
+        "weight_kg": 90.0
+      }
+    ]
+  },
+  "expected_issues": [
+    "packages_match"
+  ],
+  "expected_duplicate_of": null
+}

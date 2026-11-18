@@ -103,6 +103,9 @@ def decide(
                                         "but automatic extraction is not set up for this type yet."])
 
     reasons: list[str] = []
+    always_review = getattr(type(data), "ALWAYS_REVIEW", None)
+    if always_review:  # a business rule for the whole document type (e.g. contracts)
+        reasons.append(always_review)
     if duplicate is not None:  # POSSIBLE duplicate: a human decides
         reasons.append(duplicate.message)
     if c.suspicious_instructions:

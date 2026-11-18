@@ -16,12 +16,18 @@ from docflow.schemas.common import (
     Status,
     ValidationIssue,
 )
+from docflow.schemas.bank_statement import BankStatement
+from docflow.schemas.contract import Contract
 from docflow.schemas.invoice import Invoice
 from docflow.schemas.receipt import Receipt
+from docflow.schemas.shipping import ShippingDocument
 
 SCHEMAS: dict[DocType, type[BaseModel]] = {
     DocType.INVOICE: Invoice,
     DocType.RECEIPT: Receipt,
+    DocType.CONTRACT: Contract,
+    DocType.BANK_STATEMENT: BankStatement,
+    DocType.SHIPPING_DOCUMENT: ShippingDocument,
 }
 
 
@@ -62,6 +68,9 @@ def llm_json_schema(model: type[BaseModel]) -> dict[str, Any]:
 
 __all__ = [
     "SCHEMAS",
+    "BankStatement",
+    "Contract",
+    "ShippingDocument",
     "SCHEMA_VERSION",
     "DocType",
     "Invoice",

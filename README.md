@@ -90,4 +90,5 @@ Every processed file ends in one status: `auto_approved`, `needs_review`, `appro
 - [x] Step 9: end-to-end pipeline (never crashes, always saves a result) + `docflow` CLI
 - [x] Step 10: FastAPI web API (API-key auth, upload limits, idempotent re-submits, review endpoints)
 - [x] Step 11: evaluation harness (golden set, record/replay, accuracy, precision/recall, routing, calibration report)
-- [ ] Steps 12–14: more document types, n8n workflow, final docs
+- [x] Step 12: contract, bank statement and shipping document types (schemas, rules, samples)
+- [ ] Steps 13–14: n8n workflow, final docs

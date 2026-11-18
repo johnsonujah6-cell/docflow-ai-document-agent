@@ -418,7 +418,25 @@ TEXT_DOCS = [
     {
         "id": "doc_001_contract",
         "doc_type": "contract",
-        "purpose": "Service agreement: must be classified as a contract (no extraction schema yet).",
+        "purpose": "Unsigned service agreement: key terms extracted; always routed to a human; unsigned flagged.",
+        "fields": {
+            "contract_title": "Service Agreement",
+            "contract_number": None,
+            "client_name": "Brightpath Logistics Ltd",
+            "provider_name": "Delta Facility Management Ltd",
+            "agreement_date": "2026-10-01",
+            "effective_date": "2026-10-01",
+            "end_date": None,  # only "12 months from" is printed: the model must not calculate a date
+            "term_months": 12,
+            "fee_amount": 250000.0,
+            "fee_frequency": "monthly",
+            "currency": "NGN",
+            "payment_due_days": 30,
+            "termination_notice_days": 60,
+            "governing_law": "Lagos State, Nigeria",
+            "is_signed": "no",
+        },
+        "expected_issues": ["contract_signed"],
         "lines": [
             ("SERVICE AGREEMENT", 18, True), ("", 10, False),
             ("This Service Agreement is made on 1 October 2026 between:", 10, False),
@@ -460,10 +478,153 @@ def write_text_doc(d: dict) -> str:
         y += size + 9
     path = OUT / f"{d['id']}.pdf"
     path.write_bytes(render_pdf(ops))
-    expected_doc = {"doc_type": d["doc_type"], "purpose": d["purpose"], "fields": {},
-                    "expected_issues": [], "expected_duplicate_of": None}
+    expected_doc = {"doc_type": d["doc_type"], "purpose": d["purpose"], "fields": d.get("fields", {}),
+                    "expected_issues": d.get("expected_issues", []), "expected_duplicate_of": None}
     (OUT / f"{d['id']}.expected.json").write_text(json.dumps(expected_doc, indent=2, ensure_ascii=False), encoding="utf-8")
     return path.name
+
+
+# ---------------------------------------------------------------------------
+# Bank statement and shipping document (tables, drawn with the same op list)
+# ---------------------------------------------------------------------------
+
+def _ops_writer():
+    ops: list[tuple] = []
+
+    def text(x, y, t, size=10, bold=False, align="l"):
+        ops.append(("text", x, y, t, size, bold, align, (0, 0, 0)))
+
+    def rule(y):
+        ops.append(("line", 50, PAGE_W - 50, y))
+
+    return ops, text, rule
+
+
+def _write_doc(doc_id: str, doc_type: str, purpose: str, ops: list, fields: dict, issues: list[str]) -> str:
+    path = OUT / f"{doc_id}.pdf"
+    path.write_bytes(render_pdf(ops))
+    expected_doc = {"doc_type": doc_type, "purpose": purpose, "fields": fields,
+                    "expected_issues": issues, "expected_duplicate_of": None}
+    (OUT / f"{doc_id}.expected.json").write_text(json.dumps(expected_doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path.name
+
+
+def write_bank_statement() -> str:
+    """A Naira business account statement whose maths closes to the kobo."""
+    opening = 1_250_000.00
+    rows = [  # (printed date, iso date, description, credit, debit)
+        ("02/10/2026", "2026-10-02", "Transfer from Northwind Traders", 450_000.00, None),
+        ("05/10/2026", "2026-10-05", "POS FreshMart Supermarket", None, 17_415.00),
+        ("10/10/2026", "2026-10-10", "Salary payments October", None, 600_000.00),
+        ("15/10/2026", "2026-10-15", "Delta Facility Management Ltd", None, 268_750.00),
+        ("22/10/2026", "2026-10-22", "Transfer from Swift Courier Services", 320_000.00, None),
+        ("30/10/2026", "2026-10-30", "Account maintenance charge", None, 2_150.00),
+    ]
+    money = lambda v: f"{v:,.2f}"  # noqa: E731
+    ops, text, rule = _ops_writer()
+    text(50, 60, "Harbor Trust Bank Plc", 16, bold=True)
+    text(50, 76, "1 Broad Street, Lagos Island, Lagos", 9)
+    text(PAGE_W - 50, 60, "ACCOUNT STATEMENT", 16, bold=True, align="r")
+    for i, (label, value) in enumerate((("Account holder:", "Brightpath Logistics Ltd"),
+                                        ("Account number:", "0123457310"),
+                                        ("Statement period:", "01 Oct 2026 to 31 Oct 2026"),
+                                        ("Currency:", "NGN"))):
+        text(50, 110 + i * 15, label, 10, bold=True)
+        text(160, 110 + i * 15, value, 10)
+    y = 185
+    text(50, y, "Opening balance", 10, bold=True)
+    text(PAGE_W - 50, y, money(opening), 10, bold=True, align="r")
+    y += 25
+    for x, label, align in ((50, "Date", "l"), (115, "Description", "l"), (380, "Debit", "r"),
+                            (460, "Credit", "r"), (PAGE_W - 50, "Balance", "r")):
+        text(x, y, label, 10, bold=True, align=align)
+    rule(y + 6)
+    y += 22
+    balance, transactions, credits, debits = opening, [], 0.0, 0.0
+    for printed, iso, desc, credit, debit in rows:
+        balance = round(balance + (credit or 0) - (debit or 0), 2)
+        credits += credit or 0
+        debits += debit or 0
+        text(50, y, printed, 9)
+        text(115, y, desc, 9)
+        if debit:
+            text(380, y, money(debit), 9, align="r")
+        if credit:
+            text(460, y, money(credit), 9, align="r")
+        text(PAGE_W - 50, y, money(balance), 9, align="r")
+        transactions.append({"date": iso, "description": desc, "credit": credit, "debit": debit, "balance": balance})
+        y += 17
+    rule(y - 8)
+    y += 12
+    for label, value in (("Total debits", debits), ("Total credits", credits), ("Closing balance", balance)):
+        text(330, y, label, 10, bold=label == "Closing balance")
+        text(PAGE_W - 50, y, money(value), 10, bold=label == "Closing balance", align="r")
+        y += 17
+    text(50, PAGE_H - 40, "Harbor Trust Bank Plc is a fictional bank. This statement is synthetic test data.", 8)
+    fields = {
+        "bank_name": "Harbor Trust Bank Plc", "account_holder": "Brightpath Logistics Ltd",
+        "account_number_last4": "7310", "statement_period_start": "2026-10-01", "statement_period_end": "2026-10-31",
+        "currency": "NGN", "opening_balance": opening, "total_credits": round(credits, 2),
+        "total_debits": round(debits, 2), "closing_balance": balance, "transactions": transactions,
+    }
+    return _write_doc("stm_001_bank_statement", "bank_statement",
+                      "Digital bank statement: balances close exactly; only the last 4 account digits may be kept.",
+                      ops, fields, [])
+
+
+def write_bill_of_lading() -> str:
+    """A bill of lading that declares 19 packages while its lines add up to 18 (a missing carton)."""
+    items = [("A4 paper, boxes of 5 reams", 10, 250.00), ("Printer toner cartridges", 2, 12.50),
+             ("Office chairs, flat-packed", 6, 90.00)]
+    declared_packages = 19  # deliberate error: lines add up to 18
+    gross = round(sum(w for _, _, w in items), 2)
+    ops, text, rule = _ops_writer()
+    text(50, 60, "Coastline Freight Ltd", 16, bold=True)
+    text(50, 76, "Wharf Road, Apapa, Lagos", 9)
+    text(PAGE_W - 50, 60, "BILL OF LADING", 18, bold=True, align="r")
+    y = 105
+    for label, value in (("B/L number:", "CFL-BL-55120"), ("Date of shipment:", "10 Nov 2026"),
+                         ("Expected delivery:", "14 Nov 2026"), ("Carrier:", "Coastline Freight Ltd"),
+                         ("Port of loading:", "Apapa Port, Lagos"), ("Destination:", "Port Harcourt, Rivers State")):
+        text(50, y, label, 10, bold=True)
+        text(170, y, value, 10)
+        y += 15
+    y += 10
+    text(50, y, "Shipper:", 10, bold=True)
+    text(300, y, "Consignee:", 10, bold=True)
+    text(50, y + 15, "Acme Office Supplies Ltd", 10)
+    text(300, y + 15, "Brightpath Logistics", 10)
+    text(50, y + 29, "12 Marina Road, Lagos Island, Lagos", 9)
+    text(300, y + 29, "4 Allen Avenue, Ikeja, Lagos", 9)
+    y += 65
+    text(50, y, "Description of goods", 10, bold=True)
+    text(420, y, "Packages", 10, bold=True, align="r")
+    text(PAGE_W - 50, y, "Gross weight (kg)", 10, bold=True, align="r")
+    rule(y + 6)
+    y += 22
+    for desc, packages, weight in items:
+        text(50, y, desc, 10)
+        text(420, y, str(packages), 10, align="r")
+        text(PAGE_W - 50, y, f"{weight:,.2f}", 10, align="r")
+        y += 18
+    rule(y - 8)
+    y += 12
+    text(300, y, "Total packages:", 10, bold=True)
+    text(PAGE_W - 50, y, str(declared_packages), 10, bold=True, align="r")
+    text(300, y + 17, "Total gross weight:", 10, bold=True)
+    text(PAGE_W - 50, y + 17, f"{gross:,.2f} kg", 10, bold=True, align="r")
+    text(50, PAGE_H - 40, "Received in apparent good order and condition. Synthetic test document.", 8)
+    fields = {
+        "document_kind": "bill_of_lading", "document_number": "CFL-BL-55120", "ship_date": "2026-11-10",
+        "delivery_date": "2026-11-14", "shipper_name": "Acme Office Supplies Ltd",
+        "consignee_name": "Brightpath Logistics", "carrier_name": "Coastline Freight Ltd",
+        "origin": "Apapa Port, Lagos", "destination": "Port Harcourt, Rivers State",
+        "total_packages": declared_packages, "gross_weight_kg": gross,
+        "items": [{"description": d, "packages": p, "weight_kg": w} for d, p, w in items],
+    }
+    return _write_doc("shp_001_bill_of_lading", "shipping_document",
+                      "Bill of lading declaring 19 packages while the goods lines add up to 18. Must be flagged.",
+                      ops, fields, ["packages_match"])
 
 
 def write_edge_cases() -> list[str]:
@@ -494,6 +655,8 @@ def main() -> None:
     print("wrote", write_receipt(RECEIPT))
     for d in TEXT_DOCS:
         print("wrote", write_text_doc(d))
+    print("wrote", write_bank_statement())
+    print("wrote", write_bill_of_lading())
     print("wrote edge/:", ", ".join(write_edge_cases()))
 
 
