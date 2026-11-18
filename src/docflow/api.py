@@ -133,7 +133,8 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
     def upload_document(  # plain def: FastAPI runs it in a worker thread, so a slow Gemini call doesn't freeze the server
         request: Request,
         file: UploadFile = File(..., description="PDF, PNG, JPEG, WEBP or TIFF"),
-        doc_type: DocType | None = Form(default=None, description="Skip classification when you already know the type"),
+        doc_type: str | None = Form(default=None, description=(
+            "Skip classification when you already know the type. Empty = let DocFlow decide.")),
         idempotency_key: str | None = Header(default=None),
     ):
         # Cheap size check first: refuse a 2 GB upload before reading it. (+64 KB for the
@@ -141,6 +142,14 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
         declared = request.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > max_bytes + 65536:
             raise HTTPException(413, f"File too large; the limit is {settings.max_file_mb:g} MB.")
+        # Forms send an empty field for "let DocFlow decide"; anything else must be a real type.
+        hint: DocType | None = None
+        if doc_type and doc_type.strip():
+            try:
+                hint = DocType(doc_type.strip())
+            except ValueError:
+                allowed = ", ".join(t.value for t in DocType if t != DocType.UNKNOWN)
+                raise HTTPException(422, f"Unknown doc_type {doc_type!r}. Use one of: {allowed}, or leave it empty.")
         if idempotency_key is not None and not IDEMPOTENCY_KEY.match(idempotency_key):
             raise HTTPException(422, "Idempotency-Key must be 1-200 characters: letters, digits, . _ : @ < > + = / -")
 
@@ -165,7 +174,7 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
                         return envelope_response(earlier, replayed=True)
                     store.delete_idempotency_key(idempotency_key)  # last try failed temporarily: really retry
 
-            result = pipeline.process_bytes(data, filename, doc_type_hint=doc_type)
+            result = pipeline.process_bytes(data, filename, doc_type_hint=hint)
 
             # Remember the answer for retries, except temporary errors (those must be retried for real)
             # and results that were never saved (no document id).

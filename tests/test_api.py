@@ -96,6 +96,13 @@ def test_unknown_doc_type_is_422(api):
     assert fake.calls == []
 
 
+def test_empty_doc_type_means_let_docflow_decide(api):
+    client, fake = api(clean_invoice_script())
+    r = upload(client, doc_type="")
+    assert r.status_code == 200 and r.json()["status"] == "auto_approved"
+    assert len(fake.calls) == 2  # classification ran
+
+
 def test_missing_file_field_is_422(api):
     client, _ = api()
     assert client.post("/documents", headers=AUTH).status_code == 422
