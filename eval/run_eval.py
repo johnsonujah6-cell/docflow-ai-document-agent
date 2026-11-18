@@ -67,8 +67,10 @@ def save(run: Path, name: str, result: ProcessingResult, calls: list[dict] | Non
             encoding="utf-8")
 
 
-def run_live(run: Path) -> None:
+def run_live(run: Path, only: list[str] | None = None) -> None:
     golden = load_golden(*GOLDEN_DIRS)
+    if only:
+        golden = [d for d in golden if d.name in only]
     real_client = GeminiClient(get_settings())
     store_pipeline = pipeline_for(run, None)
     for n, doc in enumerate(golden, start=1):
@@ -133,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="mode", required=True)
     live = sub.add_parser("live", help="process the golden set with real Gemini calls")
     live.add_argument("--resume", type=Path, help="continue this run folder")
+    live.add_argument("--only", nargs="+", metavar="NAME",
+                      help="process only these golden documents (e.g. after changing one document type)")
     replay = sub.add_parser("replay", help="re-run recorded answers through the current rules (no API calls)")
     replay.add_argument("source", type=Path)
     sc = sub.add_parser("score", help="rebuild the report of a run")
@@ -142,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "live":
         run = args.resume or new_run_dir()
-        run_live(run)
+        run_live(run, args.only)
         score(run, "DocFlow evaluation (live)")
     elif args.mode == "replay":
         if not args.source.is_dir():
