@@ -56,6 +56,23 @@ curl -H "X-API-Key: $KEY" -H "Idempotency-Key: email-123" -F "file=@samples/inv_
 - One document is processed at a time. On the free Gemini tier a request can take several minutes when models are
   overloaded, so set a generous client timeout (e.g. 10 minutes in n8n's HTTP Request node).
 
+## Evaluation (how accurate is it?)
+
+```bash
+uv run python eval/run_eval.py live                    # run the golden set through Gemini, record every answer
+uv run python eval/run_eval.py live --resume data/eval_runs/<run>   # continue after rate limits
+uv run python eval/run_eval.py replay data/eval_runs/<run>          # re-score recorded answers: 0 API calls
+```
+
+The golden set is every sample with a `.expected.json` (the right answers), plus anything added to `eval/golden/`.
+Each run uses its own fresh database and writes `report.md` (also copied to `eval/reports/`) with:
+field accuracy, precision (are filled values right?), recall (were printed values found?), line-item accuracy,
+routing accuracy, issue detection, **unsafe auto-approvals** (wrong data that would skip human review; target 0)
+and calibration (does 90% confidence mean right 90% of the time?).
+
+Record once, replay many times: after changing a validation rule or threshold, `replay` shows exactly what the
+change did, without new AI calls or AI randomness.
+
 Every processed file ends in one status: `auto_approved`, `needs_review`, `approved` (by a human),
 `duplicate`, `rejected` or `error` (temporary, safe to resubmit).
 
@@ -72,4 +89,5 @@ Every processed file ends in one status: `auto_approved`, `needs_review`, `appro
 - [x] Step 8: SQLite store, review queue (approve / correct / reject), audit log, correction examples
 - [x] Step 9: end-to-end pipeline (never crashes, always saves a result) + `docflow` CLI
 - [x] Step 10: FastAPI web API (API-key auth, upload limits, idempotent re-submits, review endpoints)
-- [ ] Steps 11–14: evaluation, more document types, n8n workflow, final docs
+- [x] Step 11: evaluation harness (golden set, record/replay, accuracy, precision/recall, routing, calibration report)
+- [ ] Steps 12–14: more document types, n8n workflow, final docs
