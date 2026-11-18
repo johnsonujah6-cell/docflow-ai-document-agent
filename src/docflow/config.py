@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = 16384   # hard cap on response size (controls cost and runaway output)
 
     data_dir: Path = Path("data")
+
+    # Web API (step 10). Callers (n8n) send this in the X-API-Key header. No key configured =
+    # the API refuses every request: an unprotected document endpoint is worse than none.
+    docflow_api_key: SecretStr | None = None
+    api_retry_after_s: int = 60  # what a caller is told to wait after a temporary failure
     log_level: str = "INFO"
     log_format: str = "text"  # "text" for humans, "json" for log tools
 

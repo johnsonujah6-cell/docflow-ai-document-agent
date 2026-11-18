@@ -7,6 +7,7 @@
     docflow review reject  DOC_ID --by NAME --reason TEXT
     docflow review correct DOC_ID --by NAME --set field=value [--set ...] [--note TEXT]
     docflow stats
+    docflow serve [--host 127.0.0.1] [--port 8000]   start the web API (see api.py)
 
 Exit codes: 0 = done, 1 = something failed (bad input, review not allowed),
 2 = wrong command usage. Scripts and schedulers branch on these.
@@ -142,7 +143,21 @@ def build_parser() -> argparse.ArgumentParser:
             r.add_argument("--set", action="append", required=True, metavar="FIELD=VALUE")
 
     sub.add_parser("stats", help="document counts by status")
+
+    sv = sub.add_parser("serve", help="start the web API")
+    # 127.0.0.1 = only this computer can connect. Use 0.0.0.0 only if n8n runs elsewhere
+    # (e.g. in Docker) and you understand the API is then reachable from your network.
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8000)
     return p
+
+
+def cmd_serve(args, settings) -> int:
+    import uvicorn  # imported here so the other commands start fast
+
+    from docflow.api import create_app
+    uvicorn.run(create_app(settings=settings), host=args.host, port=args.port, log_config=None)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format)
+    if args.command == "serve":
+        return cmd_serve(args, settings)  # the API opens its own store
     store = Store(settings.data_dir)
     try:
         if args.command == "process":

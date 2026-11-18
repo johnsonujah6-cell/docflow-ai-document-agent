@@ -15,6 +15,10 @@ Three tables:
 The Store also implements the duplicate index from step 7 (find_by_sha, ...), so
 duplicate checks now survive restarts.
 
+Threads: the web API (step 10) answers requests from several worker threads that share
+this one connection. A lock around every public method makes each call finish before the
+next one starts, so two requests can never mix their transactions.
+
 Concurrency: two reviewers clicking "approve" at the same moment must not both
 win. update_result() only writes if the status is still what the caller saw
 (an "optimistic lock"), so the second click fails cleanly instead of silently
@@ -22,7 +26,9 @@ overwriting the first.
 """
 
 import json
+import functools
 import sqlite3
+import threading
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -32,7 +38,7 @@ from docflow.dedupe import DocumentKeys
 from docflow.ingest import IngestedDocument
 from docflow.schemas import ProcessingResult, Status
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Documents in these states never count as "already seen" for duplicate checks:
 # a rejected or failed document must not block a corrected re-submission.
@@ -84,6 +90,27 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 
+# v2 (step 10): remembers which request created which document, so a retried API call
+# gets the original answer instead of creating a second document.
+_DDL_V2 = """
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key          TEXT PRIMARY KEY,
+    sha256       TEXT NOT NULL,          -- the file the key was first used with
+    document_id  TEXT NOT NULL REFERENCES documents(id),
+    created_at   TEXT NOT NULL
+);
+"""
+
+
+def _locked(method):
+    """Run the method while holding the store's lock (see module doc: Threads)."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class StaleUpdate(Exception):
     """The document changed since it was read (e.g. another reviewer acted first)."""
 
@@ -110,6 +137,7 @@ class Store:
         # check_same_thread=False: the web API (step 10) may use the store from worker threads.
         # Default transaction handling: every write below runs inside "with self.conn:", which
         # commits all of it together or rolls all of it back if anything fails.
+        self.lock = threading.RLock()
         self.conn = sqlite3.connect(self.data_dir / "docflow.db", check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")   # readers don't block the writer
@@ -121,9 +149,13 @@ class Store:
         version = self.conn.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
             self.conn.executescript(_DDL)
+        if version < 2:
+            self.conn.executescript(_DDL_V2)
+        if version < SCHEMA_VERSION:
             self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        # Future schema changes go here as "if version < 2: ALTER TABLE ..." blocks.
+        # Future schema changes go here as "if version < 3: ..." blocks.
 
+    @_locked
     def close(self) -> None:
         self.conn.close()
 
@@ -133,6 +165,7 @@ class Store:
     def new_document_id() -> str:
         return f"doc_{uuid.uuid4().hex[:12]}"
 
+    @_locked
     def save_result(self, result: ProcessingResult, keys: DocumentKeys | None = None) -> None:
         """Insert a newly processed document."""
         keys = keys or DocumentKeys(None, None, None, None, None)
@@ -150,6 +183,7 @@ class Store:
             self._audit(result.document_id, "processed", "system",
                         {"status": str(result.status), "doc_type": str(result.doc_type)})
 
+    @_locked
     def update_result(
         self, result: ProcessingResult, expected_status: Status, actor: str, event: str,
         keys: DocumentKeys | None = None, details: dict[str, Any] | None = None,
@@ -170,10 +204,12 @@ class Store:
                 raise StaleUpdate(f"Document {result.document_id} is no longer '{expected_status}'.")
             self._audit(result.document_id, event, actor, {"status": str(result.status), **(details or {})})
 
+    @_locked
     def get_result(self, document_id: str) -> ProcessingResult | None:
         row = self.conn.execute("SELECT result_json FROM documents WHERE id = ?", (document_id,)).fetchone()
         return ProcessingResult.model_validate_json(row["result_json"]) if row else None
 
+    @_locked
     def list_by_status(self, status: Status, limit: int = 50, offset: int = 0) -> list[ProcessingResult]:
         rows = self.conn.execute(
             "SELECT result_json FROM documents WHERE status = ? ORDER BY created_at, id LIMIT ? OFFSET ?",
@@ -181,10 +217,12 @@ class Store:
         ).fetchall()
         return [ProcessingResult.model_validate_json(r["result_json"]) for r in rows]
 
+    @_locked
     def counts_by_status(self) -> dict[str, int]:
         return {r["status"]: r["n"] for r in
                 self.conn.execute("SELECT status, COUNT(*) AS n FROM documents GROUP BY status")}
 
+    @_locked
     def save_original(self, doc: IngestedDocument) -> Path:
         """Keep the original file so reviewers can see what the AI saw. Named by fingerprint,
         so the same file is stored once however many times it is sent."""
@@ -193,8 +231,38 @@ class Store:
             path.write_bytes(doc.data)
         return path
 
+    @_locked
+    def original_path(self, document_id: str) -> Path | None:
+        """Where the original upload of a document is kept, if we kept it."""
+        row = self.conn.execute("SELECT sha256 FROM documents WHERE id = ?", (document_id,)).fetchone()
+        if not row or not row["sha256"]:
+            return None
+        return next(self.files_dir.glob(f"{row['sha256']}.*"), None)
+
+    # --- idempotency keys (web API) ------------------------------------------------
+
+    @_locked
+    def get_idempotency_key(self, key: str) -> tuple[str, str] | None:
+        """(sha256, document_id) remembered for this key, or None."""
+        row = self.conn.execute("SELECT sha256, document_id FROM idempotency_keys WHERE key = ?", (key,)).fetchone()
+        return (row["sha256"], row["document_id"]) if row else None
+
+    @_locked
+    def save_idempotency_key(self, key: str, sha256: str, document_id: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO idempotency_keys (key, sha256, document_id, created_at) VALUES (?,?,?,?)",
+                (key, sha256, document_id, _now()),
+            )
+
+    @_locked
+    def delete_idempotency_key(self, key: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM idempotency_keys WHERE key = ?", (key,))
+
     # --- reviews and audit ------------------------------------------------------
 
+    @_locked
     def add_review(self, document_id: str, action: str, reviewer: str,
                    corrections: dict | None = None, note: str | None = None) -> None:
         with self.conn:
@@ -204,6 +272,7 @@ class Store:
                  note, _now()),
             )
 
+    @_locked
     def get_reviews(self, document_id: str) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM reviews WHERE document_id = ? ORDER BY id", (document_id,))
         return [dict(r) for r in rows]
@@ -214,12 +283,14 @@ class Store:
             (document_id, event, actor, json.dumps(details, default=str) if details else None, _now()),
         )
 
+    @_locked
     def get_audit(self, document_id: str) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM audit_log WHERE document_id = ? ORDER BY id", (document_id,))
         return [dict(r) for r in rows]
 
     # --- duplicate index (same interface as dedupe.MemoryIndex) --------------------
 
+    @_locked
     def find_by_sha(self, sha256: str) -> str | None:
         row = self.conn.execute(
             f"SELECT id FROM documents WHERE sha256 = ? AND status NOT IN ({','.join('?' * len(INACTIVE_STATUSES))}) "
@@ -228,6 +299,7 @@ class Store:
         ).fetchone()
         return row["id"] if row else None
 
+    @_locked
     def find_by_business_key(self, key: str) -> str | None:
         row = self.conn.execute(
             f"SELECT id FROM documents WHERE business_key = ? AND status NOT IN ({','.join('?' * len(INACTIVE_STATUSES))}) "
@@ -236,6 +308,7 @@ class Store:
         ).fetchone()
         return row["id"] if row else None
 
+    @_locked
     def find_by_party_and_total(self, party: str, total_cents: int) -> list[tuple[str, DocumentKeys]]:
         rows = self.conn.execute(
             f"SELECT * FROM documents WHERE party = ? AND total_cents = ? "

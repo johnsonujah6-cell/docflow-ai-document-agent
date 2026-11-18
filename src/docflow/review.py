@@ -31,7 +31,15 @@ CORRECTED_EVIDENCE = "[corrected by reviewer]"
 
 
 class ReviewError(Exception):
-    """The requested review action is not allowed (wrong state, bad input)."""
+    """The requested review action is not allowed.
+
+    `kind` tells callers (the web API) what went wrong without parsing the message:
+    "not_found", "conflict" (document is not waiting for review) or "invalid" (bad input).
+    """
+
+    def __init__(self, message: str, kind: str = "invalid"):
+        super().__init__(message)
+        self.kind = kind
 
 
 def _load_for_review(store: Store, document_id: str, reviewer: str) -> ProcessingResult:
@@ -39,9 +47,9 @@ def _load_for_review(store: Store, document_id: str, reviewer: str) -> Processin
         raise ReviewError("A reviewer name is required for the audit trail.")
     result = store.get_result(document_id)
     if result is None:
-        raise ReviewError(f"Document {document_id} not found.")
+        raise ReviewError(f"Document {document_id} not found.", kind="not_found")
     if result.status != Status.NEEDS_REVIEW:
-        raise ReviewError(f"Document {document_id} is '{result.status}', not waiting for review.")
+        raise ReviewError(f"Document {document_id} is '{result.status}', not waiting for review.", kind="conflict")
     return result
 
 

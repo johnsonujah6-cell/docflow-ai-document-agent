@@ -26,6 +26,36 @@ uv run docflow show <id>                                  # result + reviews + a
 uv run docflow stats                                      # counts by status
 ```
 
+## Usage (web API)
+
+```bash
+uv run docflow serve                 # http://127.0.0.1:8000  (interactive docs at /docs)
+```
+
+Every route except `/health` needs the header `X-API-Key: <DOCFLOW_API_KEY from .env>`.
+
+| Method + path | What it does |
+|---|---|
+| `POST /documents` | Upload a file (multipart field `file`, optional `doc_type`). Returns the result envelope. |
+| `GET /documents/{id}` | Result + human reviews + audit trail |
+| `GET /documents/{id}/file` | The original upload (for reviewers) |
+| `GET /reviews?limit=50&offset=0` | Documents waiting for a human |
+| `POST /reviews/{id}/approve` | `{"reviewer": "ada@company.com", "note": "..."}` |
+| `POST /reviews/{id}/correct` | `{"reviewer": "...", "corrections": {"total_amount": 106425}}` |
+| `POST /reviews/{id}/reject` | `{"reviewer": "...", "reason": "Not our supplier"}` |
+| `GET /stats` · `GET /health` | Counts by status · liveness check |
+
+```bash
+curl -H "X-API-Key: $KEY" -H "Idempotency-Key: email-123" -F "file=@samples/inv_001_usd_clean.pdf" http://127.0.0.1:8000/documents
+```
+
+- **HTTP codes:** `200` = processed (business outcome in the body's `status`); `503` + `Retry-After` = temporary failure, safe to retry;
+  `401` bad key, `413` file too large, `404` unknown document, `409` review no longer allowed, `422` bad input.
+- **Idempotency:** send an `Idempotency-Key` header and a retried request returns the original result (header
+  `Idempotent-Replayed: true`) instead of creating a new record. Keys are forgotten after a temporary error so retries really retry.
+- One document is processed at a time. On the free Gemini tier a request can take several minutes when models are
+  overloaded, so set a generous client timeout (e.g. 10 minutes in n8n's HTTP Request node).
+
 Every processed file ends in one status: `auto_approved`, `needs_review`, `approved` (by a human),
 `duplicate`, `rejected` or `error` (temporary, safe to resubmit).
 
@@ -41,4 +71,5 @@ Every processed file ends in one status: `auto_approved`, `needs_review`, `appro
 - [x] Step 7: duplicate detection (exact file, same document, possible duplicate)
 - [x] Step 8: SQLite store, review queue (approve / correct / reject), audit log, correction examples
 - [x] Step 9: end-to-end pipeline (never crashes, always saves a result) + `docflow` CLI
-- [ ] Steps 10–14: API, evaluation, more document types, n8n workflow, final docs
+- [x] Step 10: FastAPI web API (API-key auth, upload limits, idempotent re-submits, review endpoints)
+- [ ] Steps 11–14: evaluation, more document types, n8n workflow, final docs
