@@ -1,0 +1,21 @@
+{
+  "title": "DocFlow AI document processing",
+  "tested": true,
+  "layout": "auto",
+  "canvas": "auto",
+  "nodes": [
+    {"id": "upload", "label": "Upload form", "job": "person sends a document", "role": "input", "step": 1},
+    {"id": "gemini", "label": "Gemini AI", "job": "reads fields, backup if busy", "role": "ai"},
+    {"id": "api", "label": "DocFlow API", "job": "key check, duplicates, extraction", "role": "tool", "step": 2},
+    {"id": "checks", "label": "Checks + confidence", "job": "totals, dates, hidden instructions", "role": "tool", "step": 3},
+    {"id": "review", "label": "Human review form", "job": "approve, correct or reject; saved", "role": "human", "step": 4},
+    {"id": "log", "label": "Log + result page", "job": "records it, tells the uploader", "role": "output", "step": 5}
+  ],
+  "edges": [
+    {"from": "upload", "to": "api", "label": "file"},
+    {"from": "gemini", "to": "api", "label": "fields"},
+    {"from": "api", "to": "checks"},
+    {"from": "checks", "to": "review", "label": "needs review"},
+    {"from": "checks", "to": "log", "label": "every outcome"}
+  ]
+}
