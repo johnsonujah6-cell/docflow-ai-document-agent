@@ -1,0 +1,19 @@
+{
+  "title": "Paperwork that sorts itself",
+  "tested": true,
+  "layout": "auto",
+  "canvas": "auto",
+  "nodes": [
+    {"id": "arrives", "label": "Document arrives", "job": "invoice, receipt or contract", "role": "input", "step": 1},
+    {"id": "reads", "label": "AI reads it", "job": "pulls out every important detail", "role": "ai", "step": 2},
+    {"id": "checks", "label": "Automatic checks", "job": "totals add up? seen before?", "role": "tool", "step": 3},
+    {"id": "person", "label": "A person checks", "job": "approves, fixes or rejects", "role": "human", "step": 4},
+    {"id": "saved", "label": "Saved automatically", "job": "sender is told the result", "role": "output", "step": 5}
+  ],
+  "edges": [
+    {"from": "arrives", "to": "reads"},
+    {"from": "reads", "to": "checks"},
+    {"from": "checks", "to": "person", "label": "doubtful"},
+    {"from": "checks", "to": "saved", "label": "clear"}
+  ]
+}
