@@ -105,6 +105,9 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
         # compare_digest takes the same time whether the first or the last character is wrong,
         # so an attacker can't guess the key one character at a time by measuring response times.
         if not x_api_key or not secrets.compare_digest(x_api_key.encode(), expected.encode()):
+            # Never log the key itself; only whether it was there (helps fix client setups).
+            logger.warning("auth failed: X-API-Key %s (received length %d, expected %d)",
+                           "missing" if not x_api_key else "mismatch", len(x_api_key or ""), len(expected))
             raise HTTPException(401, "Missing or invalid X-API-Key header.")
 
     auth = [Depends(require_api_key)]
