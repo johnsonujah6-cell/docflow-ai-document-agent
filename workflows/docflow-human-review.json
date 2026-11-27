@@ -1,0 +1,369 @@
+{
+  "name": "DocFlow – Human Review",
+  "description": "Reviewer form for DocFlow documents that need a human: sends approve / correct / reject to the DocFlow review API (audited there) and updates the DocFlow documents table. Human-in-the-loop half of the DocFlow portfolio project.",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Review a DocFlow document",
+        "formDescription": "For documents that need a human check. Use the reference shown to the uploader (doc_...). Approve if the extraction is right, correct wrong values, or reject the document.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Document reference",
+              "fieldName": "documentId",
+              "placeholder": "doc_1a2b3c4d5e6f",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldName": "decision",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "approve"
+                  },
+                  {
+                    "option": "correct"
+                  },
+                  {
+                    "option": "reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Your email",
+              "fieldType": "email",
+              "fieldName": "reviewer",
+              "placeholder": "reviewer@company.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reason or note (required to reject)",
+              "fieldType": "textarea",
+              "fieldName": "note",
+              "placeholder": "e.g. Checked against PO-7731"
+            },
+            {
+              "fieldLabel": "Corrections (only for correct): one field=value per line",
+              "fieldType": "textarea",
+              "fieldName": "corrections",
+              "placeholder": "total_amount=106425\ninvoice_number=INV-42"
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Submit decision",
+          "path": "docflow-review"
+        }
+      },
+      "id": "00540b14-9ba2-46df-8bd8-06ab861c4733",
+      "name": "Review form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        32,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8000/reviews/{{ encodeURIComponent(String($json.documentId).trim()) }}/{{ $json.decision }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ reviewer: $json.reviewer, note: $json.note || null, reason: $json.note || '', corrections: Object.fromEntries(String($json.corrections || '').split('\\n').map(l => l.trim()).filter(l => l.includes('=')).map(l => { const i = l.indexOf('='); const v = l.slice(i + 1).trim(); return [l.slice(0, i).trim(), v.toLowerCase() === 'null' ? null : v]; })) }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "266ef485-150b-4e12-9e39-caf096ccc5db",
+      "name": "Send decision to DocFlow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "neverError: 404 (unknown reference), 409 (already reviewed) and 422 (bad input) come back as data with a detail message for the reviewer. Network failures go to the error output.",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "DocFlow API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "DocFlow is not reachable",
+        "completionMessage": "={{ 'Your decision was NOT saved: n8n could not get an answer from DocFlow. Technical detail for your administrator: ' + ($json.details?.message || $json.error?.message || $json.error?.code || 'no detail') + '. Please try again later.' }}",
+        "options": {}
+      },
+      "id": "e1ae1237-6857-466b-a34e-03088aa7f8a0",
+      "name": "Show service unavailable",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "87b1683c-4b02-452c-9821-340270e93d16",
+      "name": "Decision accepted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SELECT_YOUR_DOCFLOW_DOCUMENTS_TABLE",
+          "cachedResultName": "DocFlow documents"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "documentId",
+              "keyValue": "={{ $json.document_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}",
+            "reviewedBy": "={{ $('Review form').item.json.reviewer }}",
+            "reviewNote": "={{ $('Review form').item.json.note || '' }}",
+            "reviewedAt": "={{ $now.toISO() }}",
+            "totalAmount": "={{ (f => (f.total_amount || f.fee_amount || f.closing_balance || {}).value ?? null)($json.fields || {}) }}",
+            "reviewReasons": "={{ ($json.review_reasons || []).join(\" | \") }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewedBy",
+              "displayName": "reviewedBy",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewNote",
+              "displayName": "reviewNote",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewedAt",
+              "displayName": "reviewedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "totalAmount",
+              "displayName": "totalAmount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewReasons",
+              "displayName": "reviewReasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7004452c-f6cc-4a9c-84e5-61925a81b99c",
+      "name": "Update document row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        704,
+        0
+      ],
+      "alwaysOutputData": true,
+      "notes": "alwaysOutputData: documents processed outside n8n (CLI, curl) have no row here; the reviewer must still get a confirmation page."
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Decision saved",
+        "completionMessage": "={{ 'Document ' + $('Send decision to DocFlow').item.json.document_id + ' is now ' + $('Send decision to DocFlow').item.json.status + '. Recorded in the audit log under ' + $('Review form').item.json.reviewer + '.' }}",
+        "options": {}
+      },
+      "id": "96db60b7-e315-48a4-8cca-f5ea87fc8eb5",
+      "name": "Show decision saved",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        928,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Decision not saved",
+        "completionMessage": "={{ (d => typeof d === 'string' ? d : (Array.isArray(d) ? d.map(e => (e.loc || []).slice(-1)[0] + ': ' + e.msg).join('; ') : 'DocFlow did not accept this decision.'))($json.detail) }}",
+        "options": {}
+      },
+      "id": "9fa79942-1375-4729-b6fe-ee2d495d6e01",
+      "name": "Show decision refused",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        704,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Same DocFlow API key\nUses the Header Auth credential DocFlow API key (X-API-Key)",
+        "height": 224,
+        "width": 160,
+        "color": 3
+      },
+      "id": "9398a83a-f400-4798-ab80-a4f09cdeda99",
+      "name": "Sticky Note 81771487",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        224,
+        128
+      ]
+    }
+  ],
+  "connections": {
+    "Review form": {
+      "main": [
+        [
+          {
+            "node": "Send decision to DocFlow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send decision to DocFlow": {
+      "main": [
+        [
+          {
+            "node": "Decision accepted?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Show service unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision accepted?": {
+      "main": [
+        [
+          {
+            "node": "Update document row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Show decision refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update document row": {
+      "main": [
+        [
+          {
+            "node": "Show decision saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}

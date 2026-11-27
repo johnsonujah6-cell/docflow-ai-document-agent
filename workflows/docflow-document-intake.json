@@ -1,0 +1,479 @@
+{
+  "name": "DocFlow – Document Intake",
+  "description": "Upload form for business documents: sends the file to the DocFlow API (AI extraction + validation), logs every outcome to the DocFlow documents table and shows the uploader what happens next. Portfolio project; DocFlow runs locally on :8000.",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Send a document to DocFlow",
+        "formDescription": "Upload an invoice, receipt, contract, bank statement or shipping document (PDF or image, max 20 MB). DocFlow extracts the data, checks it and tells you what happens next.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Document",
+              "fieldType": "file",
+              "fieldName": "document",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Document type",
+              "fieldType": "dropdown",
+              "fieldName": "documentType",
+              "defaultValue": "Let DocFlow decide",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Let DocFlow decide"
+                  },
+                  {
+                    "option": "invoice"
+                  },
+                  {
+                    "option": "receipt"
+                  },
+                  {
+                    "option": "contract"
+                  },
+                  {
+                    "option": "bank_statement"
+                  },
+                  {
+                    "option": "shipping_document"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Your email",
+              "fieldType": "email",
+              "fieldName": "submittedBy",
+              "placeholder": "name@company.com",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Process document",
+          "path": "docflow-upload"
+        }
+      },
+      "id": "83c707cb-3ef1-4ab2-9355-c2dfaf5f1497",
+      "name": "Upload document form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "=n8n-{{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "document"
+            },
+            {
+              "name": "doc_type",
+              "value": "={{ $json.documentType === 'Let DocFlow decide' ? '' : $json.documentType }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 600000
+        }
+      },
+      "id": "abddd83e-e694-4549-a2fb-96d2eac4c2ac",
+      "name": "Send to DocFlow API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "DocFlow API key"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "neverError: DocFlow answers 200 for every processed outcome and 503 + an envelope for temporary AI failures, so the status lives in the body. Only network failures (API down) go to the error output, after 3 tries."
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SELECT_YOUR_DOCFLOW_DOCUMENTS_TABLE",
+          "cachedResultName": "DocFlow documents"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "filename": "={{ (d => (Array.isArray(d) ? d[0] : d)?.filename || '')($('Upload document form').item.json.document) }}",
+            "submittedBy": "={{ $('Upload document form').item.json.submittedBy }}",
+            "requestedType": "={{ $('Upload document form').item.json.documentType }}",
+            "status": "api_unreachable",
+            "error": "={{ $json.error?.message || $json.message || \"DocFlow API did not answer\" }}"
+          },
+          "schema": [
+            {
+              "id": "filename",
+              "displayName": "filename",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "submittedBy",
+              "displayName": "submittedBy",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requestedType",
+              "displayName": "requestedType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ef9730a0-67a2-4eb5-afc5-e56c36c183f5",
+      "name": "Log API unreachable",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "DocFlow is not reachable",
+        "completionMessage": "={{ 'Your upload was logged, but n8n could not get an answer from DocFlow. Technical detail for your administrator: ' + ($json.error || 'no detail') + '. Please try again later.' }}",
+        "options": {}
+      },
+      "id": "e964f4f3-6f98-46c9-a7af-4fcc2ff61d74",
+      "name": "Show service unavailable",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        672,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SELECT_YOUR_DOCFLOW_DOCUMENTS_TABLE",
+          "cachedResultName": "DocFlow documents"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "documentId": "={{ $json.document_id || \"\" }}",
+            "filename": "={{ $json.filename || (d => (Array.isArray(d) ? d[0] : d)?.filename || '')($('Upload document form').item.json.document) }}",
+            "submittedBy": "={{ $('Upload document form').item.json.submittedBy }}",
+            "requestedType": "={{ $('Upload document form').item.json.documentType }}",
+            "docType": "={{ $json.doc_type || \"\" }}",
+            "status": "={{ $json.status || \"refused\" }}",
+            "docConfidence": "={{ $json.doc_confidence ?? null }}",
+            "party": "={{ (f => (f.vendor_name || f.merchant_name || f.provider_name || f.bank_name || f.shipper_name || {}).value || \"\")($json.fields || {}) }}",
+            "reference": "={{ (f => (f.invoice_number || f.receipt_number || f.contract_number || f.document_number || f.account_number_last4 || {}).value || \"\")($json.fields || {}) }}",
+            "totalAmount": "={{ (f => (f.total_amount || f.fee_amount || f.closing_balance || {}).value ?? null)($json.fields || {}) }}",
+            "currency": "={{ ($json.fields?.currency?.value) || \"\" }}",
+            "reviewReasons": "={{ ($json.review_reasons || []).join(\" | \") }}",
+            "error": "={{ $json.error || (typeof $json.detail === \"string\" ? $json.detail : ($json.detail ? JSON.stringify($json.detail) : \"\")) }}",
+            "processingMs": "={{ $json.processing_ms ?? null }}"
+          },
+          "schema": [
+            {
+              "id": "documentId",
+              "displayName": "documentId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "filename",
+              "displayName": "filename",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "submittedBy",
+              "displayName": "submittedBy",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "requestedType",
+              "displayName": "requestedType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "docType",
+              "displayName": "docType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "docConfidence",
+              "displayName": "docConfidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "party",
+              "displayName": "party",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reference",
+              "displayName": "reference",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "totalAmount",
+              "displayName": "totalAmount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewReasons",
+              "displayName": "reviewReasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processingMs",
+              "displayName": "processingMs",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "87a8768d-c543-4179-af37-0d5595aeb684",
+      "name": "Log result",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "={{ ({ auto_approved: 'Processed automatically', needs_review: 'Sent to a human reviewer', duplicate: 'Already received', rejected: 'Could not process this file', error: 'Temporarily unavailable' })[$('Send to DocFlow API').item.json.status] || 'Upload refused' }}",
+        "completionMessage": "={{ (r => { const ref = 'Reference: ' + (r.document_id || '-') + '.'; if (r.status === 'auto_approved') return 'Recognised as ' + r.doc_type + '. All checks passed. ' + ref; if (r.status === 'needs_review') return 'A reviewer will check it because: ' + (r.review_reasons || []).join(' ') + ' ' + ref; if (r.status === 'duplicate') return 'This document was already processed as ' + r.duplicate_of + '. Nothing was booked twice.'; if (r.status === 'rejected') return (r.error || (r.review_reasons || []).join(' ') || 'Not a supported business document.') + ' ' + ref; if (r.status === 'error') return 'The AI service is busy right now. Your upload was logged; please submit the same file again in a few minutes. ' + ref; return 'DocFlow refused the upload: ' + (typeof r.detail === 'string' ? r.detail : JSON.stringify(r.detail)); })($('Send to DocFlow API').item.json) }}",
+        "options": {}
+      },
+      "id": "563f5259-9040-41f1-a8b5-93823a7fec0b",
+      "name": "Show result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Needs the DocFlow API key\nHeader Auth credential: name X-API-Key, value = DOCFLOW_API_KEY from .env",
+        "height": 224,
+        "width": 160,
+        "color": 3
+      },
+      "id": "14d87d2b-810e-48de-a9ea-17e3975be16b",
+      "name": "Sticky Note e6738f76",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        192,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Upload document form": {
+      "main": [
+        [
+          {
+            "node": "Send to DocFlow API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to DocFlow API": {
+      "main": [
+        [
+          {
+            "node": "Log result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log API unreachable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log API unreachable": {
+      "main": [
+        [
+          {
+            "node": "Show service unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log result": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}
