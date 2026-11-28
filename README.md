@@ -1,94 +1,119 @@
-# DocFlow: AI Document Processing Agent
+# DocFlow: an AI agent that reads business documents and knows when to ask a human
 
-> Work in progress. This README will grow into the full client-facing version as components are built.
+> Built and tested by Ujah Johnson as part of my [AI automation portfolio](https://github.com/johnsonujah6-cell). Status: ✅ tested end to end through n8n, 8 of 8 cases passed ([test record](docs/test-record.md)).
 
-DocFlow takes business documents (invoices, receipts, contracts, bank statements, shipping documents) and turns them into validated, structured JSON. It gives every field a confidence score, catches duplicates, and sends uncertain or invalid results to a human reviewer.
+![How DocFlow works, in plain words](docs/diagram-plain.png)
+
+## The problem
+
+Finance and operations teams retype invoices, receipts, bank statements, contracts and shipping papers into their systems by hand. It's slow, typos slip through, and the same invoice can get paid twice when a supplier sends it again.
+
+Plain "AI reads your documents" tools fix the typing but bring a new risk. When the AI misreads a number, it says so with full confidence, and the wrong figure goes straight into the books. A business needs a system that's fast on clean documents and **careful on doubtful ones**.
+
+## The solution
+
+1. **A person uploads a document** through a simple web form (PDF or photo).
+2. **DocFlow recognises what it is:** invoice, receipt, contract, bank statement or shipping document. Anything else is turned away.
+3. **The AI pulls out the fields** (supplier, dates, totals, line items) and gives each one a confidence score.
+4. **Rule checks verify the AI's work.** Do the line items add up to the total? Is the date real? Does the number actually appear in the document?
+5. **Duplicate check:** a document that's already been received is stopped *before* any AI cost, so nothing gets booked twice.
+6. **It decides who handles it next.** Clean, high-confidence documents are approved automatically. Anything doubtful goes to a person on a review form, where they can approve, correct or reject it.
+7. **Every decision is logged:** who, when, and why.
+
+**A human stays in charge:** contracts, failed checks, suspicious content and low-confidence fields always wait for a person. You can also set a total above which every document needs a human.
+
+## How it works
+
+![Technical architecture](docs/diagram.png)
+
+```mermaid
+flowchart LR
+  U[Person] --> F1[n8n upload form]
+  F1 -->|HTTPS + API key| API[DocFlow API]
+  API --> D{Seen before?}
+  D -->|yes| DUP[Duplicate: stop]
+  D -->|no| AI[Gemini: classify + extract]
+  AI --> V[Rule checks + confidence]
+  V -->|clean| OK[Auto-approved]
+  V -->|doubtful| R[n8n review form: person approves / corrects / rejects]
+  OK --> T[(Log table)]
+  R --> T
+```
+
+- **DocFlow API** (Python): reading, checks, duplicates, review queue, audit log. Code in [`src/docflow/`](src/docflow/).
+- **n8n workflows**: the upload and review forms, plus the log table. Files and a 10-minute import guide are in [`workflows/`](workflows/).
+- Editable diagrams: [`docs/diagram.excalidraw`](docs/diagram.excalidraw) and [`docs/diagram-plain.excalidraw`](docs/diagram-plain.excalidraw) (open them at excalidraw.com).
+
+## Tech stack
+
+| Part | Tool | Why |
+|---|---|---|
+| Orchestration and forms | n8n | Business users get simple forms; easy to connect to email, Drive or accounting tools later |
+| AI | Google Gemini (structured JSON output) | Reads PDFs and photos directly; strict schemas mean no free-text guessing |
+| Backend | Python, FastAPI, Pydantic | Typed data, input validation, a clean web API for n8n |
+| Storage | SQLite | One file, zero setup, enough for a small team's volume |
+| Quality | pytest (239 tests) plus an evaluation harness | Every rule is tested; accuracy is measured against an answer key, not guessed |
+
+## Key features
+
+- **5 document types:** invoices, receipts, contracts, bank statements, shipping documents (PDF, JPG, PNG, WEBP, TIFF; scanned files and phone photos work).
+- **The AI's work is checked, not trusted:** totals, dates, currencies, and whether each value appears in the document's own text.
+- **Duplicate protection:** exact resends, the same invoice saved as a new file, and look-alikes with a one-character typo in the invoice number.
+- **Prompt-injection defence:** a document with hidden text telling the AI to "approve this" goes to a human, with the reason shown.
+- **Honest confidence:** the scores were measured against the answer key, and they track reality (average calibration error of 1.5–4.4%).
+- **Safe retries:** if n8n resends a request, you get the first result back instead of a second record. If Google's models are overloaded, DocFlow retries and switches to a backup model.
+- **Audit trail:** every upload, decision and correction, with who made it and when. Human corrections are saved as examples for improving the prompts.
+
+## Results (made-up test documents only)
+
+| Test | Result |
+|---|---|
+| End-to-end through the real n8n forms (27 Nov 2026) | **8 of 8 cases passed:** normal receipt, empty file, wrong API key, live Google outages, prompt injection, duplicate resend, human reject, invalid review ([details](docs/test-record.md)) |
+| Accuracy on the answer key: 13 documents, all 5 types (18 Nov 2026) | **All 161 fields correct**, every line-item row correct, every type recognised |
+| Wrong data that would have skipped human review | **0** |
+| Automated tests | 239 passing |
+
+In the main evaluation run, one contract was wrongly marked as a duplicate. The contract was re-run alone and routed correctly ([full run](docs/evaluation/2026-11-18-full-run.md), [contract re-run](docs/evaluation/2026-11-18-contract-rerun.md)). 13 documents is a small test set, so these numbers show the system works as designed. They don't promise the same accuracy on every business's paperwork.
 
 ## Setup
 
-```bash
-uv sync                     # create .venv and install dependencies
-cp .env.example .env        # then paste your Gemini API key into .env
-uv run python scripts/smoke_gemini.py   # check the key and model work
-uv run pytest               # run the test suite
-```
+DocFlow runs on any machine that has Python 3.12+ and n8n. Full commands are in the [developer guide](docs/developer-guide.md).
 
-## Usage (command line)
+1. Install [uv](https://docs.astral.sh/uv/), then run `uv sync` in this folder.
+2. Copy `.env.example` to `.env` and add **your own** Gemini API key plus a long random `DOCFLOW_API_KEY`. Never commit `.env`.
+3. Run `uv run pytest` to check that everything passes.
+4. Run `uv run docflow serve` to start the API on `http://127.0.0.1:8000` (interactive docs at `/docs`).
+5. Install n8n (`npm install -g n8n`, then `n8n start`) and follow [`workflows/README.md`](workflows/README.md) to import the two forms.
+6. Test it with `bash scripts/e2e_n8n.sh`, which sends made-up documents through the upload form.
 
-```bash
-uv run docflow process samples/inv_001_usd_clean.pdf      # process one or more files
-uv run docflow process invoice.pdf --type invoice --json  # skip classification, print the full JSON result
-uv run docflow review list                                # documents waiting for a human
-uv run docflow review approve <id> --by ada@company.com --note "Checked against PO"
-uv run docflow review correct <id> --by ada@company.com --set total_amount=106425 --set invoice_number=INV-42
-uv run docflow review reject  <id> --by ada@company.com --reason "Not our supplier"
-uv run docflow show <id>                                  # result + reviews + audit trail
-uv run docflow stats                                      # counts by status
-```
+## Credentials and environment variables
 
-## Usage (web API)
+| Name | Where it goes | What it's for |
+|---|---|---|
+| `GEMINI_API_KEY` | DocFlow `.env` | Lets DocFlow talk to Google Gemini |
+| `DOCFLOW_API_KEY` | DocFlow `.env` **and** the n8n Header Auth credential `DocFlow API key` (Name `X-API-Key`) | Lets n8n talk to DocFlow. This is *not* the Gemini key |
+| `DATE_ORDER` | DocFlow `.env` | `DMY` (Nigeria, UK, EU) or `MDY` (US), so 03/11 is read correctly |
+| `AUTO_APPROVE_MAX_TOTAL` | DocFlow `.env` | Documents above this total always need a human |
+| Others (thresholds, limits, logging) | DocFlow `.env` | All listed with explanations in [`.env.example`](.env.example) |
 
-```bash
-uv run docflow serve                 # http://127.0.0.1:8000  (interactive docs at /docs)
-```
+## Limitations
 
-Every route except `/health` needs the header `X-API-Key: <DOCFLOW_API_KEY from .env>`.
+- **Built and tested locally:** the API runs on `127.0.0.1` alongside a local n8n. Using it for a business means installing it on a server (or the client's own machine) with HTTPS in front. That setup isn't part of this repo yet.
+- **The free Gemini tier is for demos only.** It's rate-limited (one document took 2–4 minutes during outages), and Google may use free-tier inputs to improve its products. Real business documents need a paid Gemini key in the client's own name.
+- **One document at a time** by design. There's been no load test with many uploads at once.
+- **Small test set:** 13 answer-key documents and 8 end-to-end cases, all made up. A new client's own document layouts should be tested before going live.
+- **The "correct" review action** is covered by the Python tests but wasn't run through the n8n form.
+- **It doesn't post to accounting software or send emails.** It produces checked, structured data and a log; connecting it to those is the next step.
 
-| Method + path | What it does |
-|---|---|
-| `POST /documents` | Upload a file (multipart field `file`, optional `doc_type`). Returns the result envelope. |
-| `GET /documents/{id}` | Result + human reviews + audit trail |
-| `GET /documents/{id}/file` | The original upload (for reviewers) |
-| `GET /reviews?limit=50&offset=0` | Documents waiting for a human |
-| `POST /reviews/{id}/approve` | `{"reviewer": "ada@company.com", "note": "..."}` |
-| `POST /reviews/{id}/correct` | `{"reviewer": "...", "corrections": {"total_amount": 106425}}` |
-| `POST /reviews/{id}/reject` | `{"reviewer": "...", "reason": "Not our supplier"}` |
-| `GET /stats` · `GET /health` | Counts by status · liveness check |
+## Future improvements
 
-```bash
-curl -H "X-API-Key: $KEY" -H "Idempotency-Key: email-123" -F "file=@samples/inv_001_usd_clean.pdf" http://127.0.0.1:8000/documents
-```
+- Docker package and a one-command server install with HTTPS.
+- Email or Google Drive intake (send the invoice to an address and it's processed).
+- Push approved documents into accounting tools (QuickBooks, Xero, Sage) after human approval.
+- A review screen that shows the original document next to the extracted fields.
+- Use saved human corrections as examples in the prompts, then measure the improvement with the evaluation harness.
 
-- **HTTP codes:** `200` = processed (business outcome in the body's `status`); `503` + `Retry-After` = temporary failure, safe to retry;
-  `401` bad key, `413` file too large, `404` unknown document, `409` review no longer allowed, `422` bad input.
-- **Idempotency:** send an `Idempotency-Key` header and a retried request returns the original result (header
-  `Idempotent-Replayed: true`) instead of creating a new record. Keys are forgotten after a temporary error so retries really retry.
-- One document is processed at a time. On the free Gemini tier a request can take several minutes when models are
-  overloaded, so set a generous client timeout (e.g. 10 minutes in n8n's HTTP Request node).
+## Work with me
 
-## Evaluation (how accurate is it?)
-
-```bash
-uv run python eval/run_eval.py live                    # run the golden set through Gemini, record every answer
-uv run python eval/run_eval.py live --resume data/eval_runs/<run>   # continue after rate limits
-uv run python eval/run_eval.py replay data/eval_runs/<run>          # re-score recorded answers: 0 API calls
-```
-
-The golden set is every sample with a `.expected.json` (the right answers), plus anything added to `eval/golden/`.
-Each run uses its own fresh database and writes `report.md` (also copied to `eval/reports/`) with:
-field accuracy, precision (are filled values right?), recall (were printed values found?), line-item accuracy,
-routing accuracy, issue detection, **unsafe auto-approvals** (wrong data that would skip human review; target 0)
-and calibration (does 90% confidence mean right 90% of the time?).
-
-Record once, replay many times: after changing a validation rule or threshold, `replay` shows exactly what the
-change did, without new AI calls or AI randomness.
-
-Every processed file ends in one status: `auto_approved`, `needs_review`, `approved` (by a human),
-`duplicate`, `rejected` or `error` (temporary, safe to resubmit).
-
-## Status
-
-- [x] Step 0: project setup, config, Gemini smoke test
-- [x] Step 1: schemas (common envelope + invoice)
-- [x] Step 2: ingestion + sample documents
-- [x] Step 3: LLM client (retries, backoff, model fallback, typed errors)
-- [x] Step 4: classify + extract (invoice, receipt), versioned prompts, injection defences
-- [x] Step 5: validation rules (required, dates, ambiguous dates, currency, line items, totals, grounding)
-- [x] Step 6: confidence adjustment + routing (auto_approved / needs_review / rejected), DATE_ORDER setting
-- [x] Step 7: duplicate detection (exact file, same document, possible duplicate)
-- [x] Step 8: SQLite store, review queue (approve / correct / reject), audit log, correction examples
-- [x] Step 9: end-to-end pipeline (never crashes, always saves a result) + `docflow` CLI
-- [x] Step 10: FastAPI web API (API-key auth, upload limits, idempotent re-submits, review endpoints)
-- [x] Step 11: evaluation harness (golden set, record/replay, accuracy, precision/recall, routing, calibration report)
-- [x] Step 12: contract, bank statement and shipping document types (schemas, rules, samples)
-- [ ] Steps 13–14: n8n workflow, final docs
+Want a system like this for your business's documents? Follow the build and message me:
+Instagram [@ujah.johnson_ai](https://instagram.com/ujah.johnson_ai) · X [@Jersey22421769](https://x.com/Jersey22421769) · YouTube [@ujajohnson](https://youtube.com/@ujajohnson) · TikTok [@ujahjohnsonz](https://tiktok.com/@ujahjohnsonz)
